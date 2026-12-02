@@ -6,6 +6,7 @@ import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, BadgeDollarSign, ChevronRight, ClipboardList, Clock, FilePen, Loader2, Package, Percent, RefreshCw, TrendingUp,
 } from 'lucide-react';
 import PedidosPorFacturar from '@/components/dashboards/PedidosPorFacturar';
+import ResumenPeriodo from '@/components/dashboards/ResumenPeriodo';
 import { buildPeriodKpis, percentChange, type ExecutiveSummary, type KpiPeriod, type PeriodKpi } from '@/lib/gerencia/resumen';
 import type { OpenBalanceReport } from '@/lib/gerencia/cartera';
 import {
@@ -62,6 +63,10 @@ function kpiTitle(kpi: PeriodKpi, summary: ExecutiveSummary): string {
 export default function ResumenEjecutivo() {
   const [refresh, setRefresh] = useState(0);
   const [period, setPeriod] = useState<KpiPeriod>('mes');
+  // Período personalizado (desde/hasta) elegido por Gerencia; null = atajos (mes en curso, anterior, año).
+  const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [draft, setDraft] = useState({ from: '', to: '' });
   const [slide, setSlide] = useState(0);
   const carousel = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<Loaded<ExecutiveSummary> | null>(null);
@@ -140,12 +145,17 @@ export default function ResumenEjecutivo() {
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           <div role="group" aria-label="Período" className="flex flex-1 rounded-xl border border-border bg-white p-1 sm:flex-none">
             {PERIODS.map(option => (
-              <button key={option.value} type="button" aria-pressed={period === option.value} onClick={() => setPeriod(option.value)}
+              <button key={option.value} type="button" aria-pressed={!custom && period === option.value} onClick={() => { setPeriod(option.value); setCustom(null); setCustomOpen(false); }}
                 className={cn('min-h-9 flex-1 rounded-lg px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none',
-                  period === option.value ? 'bg-foreground text-white' : 'text-muted hover:text-foreground')}>
+                  !custom && period === option.value ? 'bg-foreground text-white' : 'text-muted hover:text-foreground')}>
                 <span className="sm:hidden">{option.short}</span><span className="hidden sm:inline">{option.label}</span>
               </button>
             ))}
+            <button type="button" aria-pressed={custom !== null} aria-expanded={customOpen} onClick={() => setCustomOpen((value) => !value)}
+              className={cn('min-h-9 flex-1 rounded-lg px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none',
+                custom ? 'bg-foreground text-white' : 'text-muted hover:text-foreground')}>
+              <span className="sm:hidden">Otro</span><span className="hidden sm:inline">Personalizado</span>
+            </button>
           </div>
           <button type="button" onClick={() => setRefresh(value => value + 1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-white px-4 text-sm font-medium hover:bg-background-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             <RefreshCw className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Actualizar</span><span className="sr-only sm:hidden">Actualizar</span>
@@ -153,11 +163,25 @@ export default function ResumenEjecutivo() {
         </div>
       </div>
 
+      {customOpen && (
+        <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-white p-4"
+          onSubmit={(event) => { event.preventDefault(); if (draft.from && draft.to && draft.from <= draft.to) { setCustom({ ...draft }); setCustomOpen(false); } }}>
+          <label className="text-sm font-medium">Desde
+            <input type="date" required value={draft.from} max={draft.to || data?.asOfDate} onChange={(event) => setDraft((value) => ({ ...value, from: event.target.value }))} className="mt-1 block min-h-11 rounded-xl border border-border bg-white px-3 text-sm" />
+          </label>
+          <label className="text-sm font-medium">Hasta
+            <input type="date" required value={draft.to} min={draft.from || undefined} max={data?.asOfDate} onChange={(event) => setDraft((value) => ({ ...value, to: event.target.value }))} className="mt-1 block min-h-11 rounded-xl border border-border bg-white px-3 text-sm" />
+          </label>
+          <button type="submit" className="inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-semibold text-white">Ver período</button>
+          <p className="w-full text-xs text-muted">Hasta 366 días. Pendiente por facturar, borradores y cartera son cifras de hoy: no dependen del período.</p>
+        </form>
+      )}
+
       {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Consultando Odoo…</p>}
       {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
 
       {data && kpi && <>
-        <div>
+        {custom ? <ResumenPeriodo from={custom.from} to={custom.to} /> : <div>
           <h2 className="sr-only">Indicadores · {PERIODS.find(option => option.value === period)?.label}</h2>
           <div ref={carousel} onScroll={onCarouselScroll} className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:scroll-px-0 md:px-0 xl:grid-cols-4">
             <Kpi title={`Ventas · ${kpiTitle(kpi, data)}`} value={formatMoneyShort(kpi.totals.sales)} icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />}>
@@ -185,10 +209,10 @@ export default function ResumenEjecutivo() {
           <div className="mt-3 flex justify-center gap-1.5 md:hidden" aria-hidden="true">
             {[0, 1, 2, 3].map(index => <span key={index} className={cn('h-1.5 rounded-full transition-all', index === slide ? 'w-5 bg-primary' : 'w-1.5 bg-border')} />)}
           </div>
-        </div>
+        </div>}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <figure className={cn(card, 'order-2 p-5 lg:order-1 lg:col-span-2')}>
+          {!custom && <figure className={cn(card, 'order-2 p-5 lg:order-1 lg:col-span-2')}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <figcaption className="font-semibold"><span className="hidden sm:inline">Ventas y margen · últimos 12 meses</span><span className="sm:hidden">Ventas · 6 meses</span></figcaption>
               <div className="flex items-center gap-4 text-xs text-muted">
@@ -216,7 +240,7 @@ export default function ResumenEjecutivo() {
               })}
             </ol>
             <p className="mt-4 text-xs text-muted">Cifra sobre cada barra: margen bruto. Pasa el cursor o enfoca una barra para ver ventas y utilidad.</p>
-          </figure>
+          </figure>}
 
           <section aria-labelledby="requiere-atencion" className={cn(card, 'order-1 lg:order-2')}>
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
