@@ -121,6 +121,8 @@ export interface FinancialReport {
   trendGranularity: 'day' | 'month';
   trend: FinancialTrend[];
   lines: FinancialLine[];
+  /** Todas las líneas del período que pagan comisión de margen bajo (margen menor al 15 %). */
+  lowMarginLines?: FinancialLine[];
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   warnings: string[];
 }
@@ -393,6 +395,8 @@ export function buildFinancialReport(allLines: readonly FinancialLine[], range: 
       return { date, netSales: totals.netSales, profit: totals.profit, commission: totals.commission };
     }),
     lines: ordered.slice((page - 1) * FINANCIAL_PAGE_SIZE, page * FINANCIAL_PAGE_SIZE),
+    lowMarginLines: current.filter((line) => line.commissionKind === 'low_margin')
+      .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceId - a.invoiceId || a.id - b.id),
     pagination: { page, pageSize: FINANCIAL_PAGE_SIZE, total: details.length, totalPages },
     warnings: [...new Set(warnings)],
   };
