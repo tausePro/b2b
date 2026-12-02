@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildOdooPricelistCsv, buildWorkCsv, summarizeCustomerProducts, type CustomerProductsReport } from '../src/lib/gerencia/productosCliente';
+import { buildOdooPricelistCsv, buildWorkCsv, filterCustomerProducts, summarizeCustomerProducts, type CustomerProductsReport } from '../src/lib/gerencia/productosCliente';
 
 const products = new Map([
   [408, { id: 408, sku: '1300200002', name: 'TONER GENERICO STONER HPCF280X/CE505X', unitName: 'Units' }],
@@ -28,6 +28,15 @@ test('productos por cliente: agrupa por producto con SKU, cantidad, veces compra
   assert.throws(() => summarizeCustomerProducts([{ ...lines[0], productId: 999 }], products));
   assert.throws(() => summarizeCustomerProducts([{ ...lines[0], quantity: Number.NaN }], products));
   assert.throws(() => summarizeCustomerProducts([{ ...lines[0], unitPrice: Number.NaN }], products));
+});
+
+test('productos por cliente: la lupa busca por nombre o SKU, sin tildes ni mayúsculas', () => {
+  const summary = summarizeCustomerProducts(lines, products);
+  assert.deepEqual(filterCustomerProducts(summary, 'toner').map(product => product.sku), ['1300200002']);
+  assert.deepEqual(filterCustomerProducts(summary, '1600400497').map(product => product.sku), ['1600400497']);
+  assert.deepEqual(filterCustomerProducts(summary, '  caja  DIGITAL ').map(product => product.sku), ['1600400497']);
+  assert.deepEqual(filterCustomerProducts(summary, 'caja toner'), []);
+  assert.equal(filterCustomerProducts(summary, '   ').length, 2);
 });
 
 test('productos por cliente: último precio facturado y promedio ponderado del período', () => {
