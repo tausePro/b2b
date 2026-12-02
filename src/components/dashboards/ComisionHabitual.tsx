@@ -7,7 +7,7 @@ import KpiCard from '@/components/ui/KpiCard';
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import {
   REGULAR_COMMISSION_LABELS, regularCommissionPeriod,
-  type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionReport,
+  type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionLowMarginLine, type RegularCommissionReport,
 } from '@/lib/comisiones/habitual';
 
 const moneyFormatter = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -69,6 +69,49 @@ export function PackagingPayments({ payments }: { payments: PackagingCommissionP
   );
 }
 
+const dateFormatter = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const quantityFormatter = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
+
+/** Productos facturados con margen menor al 15 % (pagan 0,5 %): factura, cliente y producto, sin costo ni margen. */
+export function LowMarginLines({ lines, showAdvisor }: { lines: RegularCommissionLowMarginLine[]; showAdvisor: boolean }) {
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(lines.length / 50));
+  const current = Math.min(page, totalPages);
+  return (
+    <details className="overflow-hidden rounded-xl border border-border bg-white">
+      <summary className="cursor-pointer px-5 py-4 font-semibold">Productos con margen menor al 15% · 0,5% <span className="font-normal text-muted">({lines.length} {lines.length === 1 ? 'línea' : 'líneas'})</span></summary>
+      <p className="px-5 pb-3 text-xs text-muted">Productos facturados en el período cuyo margen quedó por debajo del 15%; por eso su comisión es 0,5% en vez de 1%. Las notas crédito aparecen con valor negativo.</p>
+      <div className="overflow-x-auto" role="region" aria-label="Productos con margen menor al 15%" tabIndex={0}>
+        <table className="w-full text-sm">
+          <caption className="sr-only">Líneas de factura con margen menor al 15%: fecha, factura, cliente, producto, cantidad, base sin IVA y comisión de 0,5%.</caption>
+          <thead><tr className="border-b border-border bg-background-light/50">
+            <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Fecha</th>
+            <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Factura</th>
+            {showAdvisor && <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Asesora</th>}
+            <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Cliente</th>
+            <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Producto</th>
+            <th scope="col" className={heading}>Cantidad</th>
+            <th scope="col" className={heading}>Base sin IVA</th>
+            <th scope="col" className={heading}>Comisión 0,5%</th>
+          </tr></thead>
+          <tbody>{lines.slice((current - 1) * 50, current * 50).map(line => <tr key={line.id} className="border-b border-border/50">
+            <td className="px-4 py-3 align-top whitespace-nowrap">{dateFormatter.format(new Date(`${line.invoiceDate}T12:00:00Z`))}</td>
+            <td className="px-4 py-3 align-top whitespace-nowrap">{line.invoiceName}{line.documentType === 'out_refund' && <span className="mt-1 block text-xs text-muted">Nota crédito</span>}</td>
+            {showAdvisor && <td className="px-4 py-3 align-top">{line.advisorName}</td>}
+            <td className="px-4 py-3 align-top">{line.clientName}</td>
+            <th scope="row" className="px-4 py-3 text-left align-top font-medium">{line.sku && <span className="mr-1 font-mono text-xs text-muted">{line.sku}</span>}{line.productName}</th>
+            <td className={cell}>{quantityFormatter.format(line.quantity)} {line.unitName}</td>
+            <td className={cell}><Amount value={line.netSales} /></td>
+            <td className={cell}><Amount value={line.commission} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {lines.length === 0 && <p className="px-5 pb-4 text-sm text-muted">Ningún producto quedó con margen menor al 15% en esta consulta.</p>}
+      {totalPages > 1 && <nav aria-label="Páginas de productos con margen menor al 15%" className="flex items-center justify-between gap-3 p-4 text-sm"><span>Página {current} de {totalPages}</span><div className="flex gap-2"><button type="button" className={button} disabled={current <= 1} onClick={() => setPage(current - 1)}>Anterior</button><button type="button" className={button} disabled={current >= totalPages} onClick={() => setPage(current + 1)}>Siguiente</button></div></nav>}
+    </details>
+  );
+}
+
 export default function ComisionHabitual({ period, advisorId, refresh }: { period: string; advisorId: string; refresh: number }) {
   const { user } = useAuth();
   const [retry, setRetry] = useState(0);
@@ -117,6 +160,7 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
           <KpiCard title="Mes previsto de pago de Empaques" value={commissionMonthLabel(data.paymentPeriod)} subtitle={data.completeMonth ? 'Mes facturado terminado; no confirma pago realizado' : 'Mes en curso: importe provisional'} icon={<CalendarDays className="h-5 w-5" aria-hidden="true" />} />
         </div>
         <div className="overflow-hidden rounded-xl border border-border bg-white"><CommissionBreakdown breakdown={data.breakdown} /></div>
+        <LowMarginLines lines={data.lowMarginLines ?? []} showAdvisor={data.canViewTeam} />
         {data.canViewTeam && <div className="overflow-x-auto rounded-xl border border-border bg-white" role="region" aria-label="Comisión mensual por asesora" tabIndex={0}>
           <table className="w-full text-sm"><caption className="sr-only">Desglose de la comisión habitual por asesora; no incluye bono plataforma.</caption><thead><tr className="border-b border-border bg-background-light/50"><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Asesora</th><th scope="col" className={heading}>Base Empaques</th><th scope="col" className={heading}>Comisión Empaques 2%</th><th scope="col" className={heading}>Margen &lt; 15% · 0,5%</th><th scope="col" className={heading}>Otras comisiones</th><th scope="col" className={heading}>Total habitual</th></tr></thead>
             <tbody>{data.advisors.map(advisor => {

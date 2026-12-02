@@ -42,6 +42,22 @@ export interface RegularCommissionAdvisor {
   breakdown: RegularCommissionBreakdown[];
 }
 
+/** Línea facturada con margen menor al 15 % (paga 0,5 %). Solo datos de venta: sin costo ni margen. */
+export interface RegularCommissionLowMarginLine {
+  id: number;
+  invoiceName: string;
+  invoiceDate: string;
+  documentType: 'out_invoice' | 'out_refund';
+  advisorName: string;
+  clientName: string;
+  sku: string | null;
+  productName: string;
+  quantity: number;
+  unitName: string;
+  netSales: number;
+  commission: number | null;
+}
+
 export interface RegularCommissionReport {
   period: string;
   paymentPeriod: string;
@@ -54,6 +70,7 @@ export interface RegularCommissionReport {
   breakdown: RegularCommissionBreakdown[];
   advisors: RegularCommissionAdvisor[];
   payments: PackagingCommissionPayment[];
+  lowMarginLines: RegularCommissionLowMarginLine[];
 }
 
 export function regularCommissionKind(categoryId: number | null, tonerCategories: ReadonlySet<number>, packagingCategories: ReadonlySet<number>): RegularCommissionKind {
