@@ -81,6 +81,18 @@ export function summarizeCustomerProducts(lines: readonly CustomerInvoiceLine[],
   }).sort((a, b) => b.purchaseCount - a.purchaseCount || (b.lastPurchase ?? '').localeCompare(a.lastPurchase ?? '') || a.name.localeCompare(b.name, 'es'));
 }
 
+const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Busca dentro de los productos del cliente por nombre o SKU; todas las palabras deben aparecer, sin importar tildes ni mayúsculas. */
+export function filterCustomerProducts(products: readonly CustomerProduct[], query: string): CustomerProduct[] {
+  const words = normalize(query).split(' ').filter(Boolean);
+  if (words.length === 0) return [...products];
+  return products.filter(product => {
+    const haystack = normalize(`${product.sku ?? ''} ${product.name}`);
+    return words.every(word => haystack.includes(word));
+  });
+}
+
 /** Excel para trabajar (separador ;, compatible con Excel en español), con último precio y promedio de referencia. "Precio nuevo" queda vacía para llenarla. */
 export function buildWorkCsv(report: CustomerProductsReport): string {
   const headers = ['SKU', 'Producto', 'Unidad', 'Cantidad facturada (neta)', 'Veces comprado', 'Última compra', 'Último precio (sin IVA)', 'Fecha último precio', 'Precio promedio (sin IVA)', 'Precio nuevo (sin IVA)'];
