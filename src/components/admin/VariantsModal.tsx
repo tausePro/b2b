@@ -250,7 +250,9 @@ export function VariantsModal({ templateId, productName, open, onClose, fallback
       if (controller.signal.aborted) return;
       setData(json);
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Error desconocido.');
+      // Nunca mostrar al cliente trazas técnicas de Odoo: mensaje claro y opción de reintentar.
+      if (!controller.signal.aborted) setError(err instanceof Error && !/Odoo XML-RPC Fault|Traceback|HTTP \d{3}/.test(err.message)
+        ? err.message : 'No pudimos cargar las variantes en este momento. Toca "Reintentar" en unos segundos.');
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
