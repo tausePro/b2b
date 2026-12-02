@@ -24,6 +24,9 @@ import {
   UserPlus,
   Package,
   Eye,
+  TrendingUp,
+  BadgeDollarSign,
+  ClipboardList,
 } from 'lucide-react';
 
 interface MenuItem {
@@ -71,6 +74,20 @@ const allMenuSections: (MenuSection & { roles?: string[] })[] = [
     roles: ['asesor'],
     items: [
       { href: '/admin/empaques', label: 'Empaques', icon: Package },
+    ],
+  },
+  {
+    // Las asesoras que también trabajan Empaques o contenido (p. ej. Vanesa) vuelven
+    // desde aquí a su portal comercial: el mismo de las demás asesoras.
+    label: 'Portal comercial',
+    roles: ['asesor'],
+    items: [
+      { href: '/dashboard', label: 'Mi dashboard', icon: LayoutDashboard },
+      { href: '/dashboard/tablero-comercial', label: 'Mi tablero comercial', icon: TrendingUp },
+      { href: '/dashboard/clientes', label: 'Mis clientes', icon: Building2 },
+      { href: '/dashboard/gestion-pedidos', label: 'Gestión de pedidos', icon: ClipboardList },
+      { href: '/dashboard/comisiones', label: 'Bono Plataforma', icon: BadgeDollarSign },
+      { href: '/dashboard/productos-cliente', label: 'Productos por cliente', icon: Package },
     ],
   },
   {
