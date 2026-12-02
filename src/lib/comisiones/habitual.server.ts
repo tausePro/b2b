@@ -55,5 +55,11 @@ export async function getRegularCommissionReport(context: AuthorizedApiContext, 
     currency: 'COP', generatedAt: report.generatedAt,
     advisorId: scope.advisorId, canViewTeam: scope.canViewTeam,
     breakdown: report.commissionBreakdown, advisors, payments: report.packagingPayments,
+    // Detalle de "Margen menor al 15 %": productos y facturas, sin exponer costo ni margen.
+    lowMarginLines: (report.lowMarginLines ?? []).map(line => ({
+      id: line.id, invoiceName: line.invoiceName, invoiceDate: line.invoiceDate, documentType: line.documentType, advisorName: line.advisorName,
+      clientName: line.clientName, sku: line.sku, productName: line.productName.replace(/^\[[^\]]*\]\s*/, ''), quantity: line.quantity, unitName: line.unitName,
+      netSales: line.netSales, commission: line.commission,
+    })),
   };
 }
