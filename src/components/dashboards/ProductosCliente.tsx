@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, FileSpreadsheet, Loader2, PackageSearch, Search } from 'lucide-react';
 import {
-  buildOdooPricelistCsv, buildWorkCsv, pricelistName,
+  buildOdooPricelistCsv, buildWorkCsv, filterCustomerProducts, pricelistName,
   type CustomerProductsReport, type CustomerSearchResult,
 } from '@/lib/gerencia/productosCliente';
 
@@ -55,6 +55,9 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
   const [results, setResults] = useState<Loaded<CustomerSearchResult[]> | null>(null);
   const [report, setReport] = useState<Loaded<CustomerProductsReport> | null>(null);
   const detailKey = detail ? `${detail.id}:${detail.from}:${detail.to}` : '';
+  // Búsqueda dentro de los productos del cliente (por nombre o SKU); se reinicia al cambiar de cliente.
+  const [productQuery, setProductQuery] = useState({ customerId: 0, value: '' });
+  const productSearch = productQuery.customerId === detail?.id ? productQuery.value : '';
 
   useEffect(() => {
     if (search.length < 2) return;
@@ -80,6 +83,7 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
   const currentResults = results?.key === search ? results : null;
   const currentReport = detail && report?.key === detailKey ? report : null;
   const data = currentReport?.data;
+  const visibleProducts = data ? filterCustomerProducts(data.products, productSearch) : [];
 
   return (
     <div className="space-y-6">
@@ -137,11 +141,23 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
               <label className="text-sm font-medium">Hasta<input type="date" value={period.to} min={period.from || undefined} required onChange={(event) => setPeriod(value => ({ ...value, to: event.target.value }))} className={input} /></label>
               <button type="submit" className={button}>Aplicar período</button>
             </form>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="relative min-w-64 flex-1 sm:max-w-md">
+                <span className="sr-only">Buscar producto del cliente</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+                <input type="search" value={productSearch} onChange={(event) => setProductQuery({ customerId: data.customer.id, value: event.target.value })}
+                  placeholder="Buscar producto por nombre o SKU…" className="min-h-11 w-full rounded-xl border border-border bg-white pl-9 pr-3 text-sm" />
+              </label>
+              <p className="text-sm text-muted" aria-live="polite">
+                {visibleProducts.length === data.products.length ? `${data.products.length} productos` : `${visibleProducts.length} de ${data.products.length} productos`}
+                {productSearch && <span> · las descargas incluyen todos</span>}
+              </p>
+            </div>
             <div className="overflow-auto rounded-xl border border-border bg-white" style={{ maxBlockSize: 'min(720px, 80vh)' }} role="region" aria-labelledby="productos-cliente-tabla" tabIndex={0}>
               <table className="w-full border-separate border-spacing-0 text-sm">
                 <caption id="productos-cliente-tabla" className="px-4 py-3 text-left font-semibold">Productos comprados del {formatDate(data.range.from)} al {formatDate(data.range.to)}</caption>
                 <thead className="sticky top-0 z-10 bg-background-light"><tr><th scope="col" className="px-4 py-3 text-left font-medium text-muted">SKU</th><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Producto</th><th scope="col" className={heading}>Cantidad (neta)</th><th scope="col" className={heading}>Veces comprado</th><th scope="col" className={heading}>Última compra</th><th scope="col" className={heading}>Último precio (sin IVA)</th><th scope="col" className={heading}>Promedio</th></tr></thead>
-                <tbody>{data.products.map(product => (
+                <tbody>{visibleProducts.map(product => (
                   <tr key={product.productId}>
                     <td className="border-t border-border px-4 py-3 align-top font-mono text-xs">{product.sku ?? '—'}</td>
                     <th scope="row" className="border-t border-border px-4 py-3 text-left align-top font-medium">{product.name}</th>
@@ -158,6 +174,7 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
                 ))}</tbody>
               </table>
               {data.products.length === 0 && <p className="px-4 pb-4 text-sm text-muted">El cliente no tiene productos facturados en el período.</p>}
+              {data.products.length > 0 && visibleProducts.length === 0 && <p className="px-4 pb-4 text-sm text-muted">Ningún producto coincide con “{productSearch.trim()}”. Prueba con otra palabra o con el SKU.</p>}
             </div>
             <div className="space-y-1 text-xs text-muted">
               {data.warnings.map(warning => <p key={warning}>{warning}</p>)}
