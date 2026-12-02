@@ -264,21 +264,32 @@ async function xmlRpcCall(
   params: unknown[]
 ): Promise<unknown> {
   const body = buildXmlRpcCall(method, params);
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/xml; charset=utf-8' },
-    body,
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`HTTP ${response.status}: ${text.substring(0, 300)}`);
+  // Solo las lecturas se reintentan: un corte transitorio (TimeoutError → ClientDisconnected al leer la
+  // solicitud en Odoo, o la red) no debe mostrarse al cliente; las escrituras nunca se repiten.
+  const odooMethod = typeof params[4] === 'string' ? params[4] : method;
+  const readOnly = READ_ONLY_ODOO_METHODS.has(odooMethod);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+        body,
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}: ${text.substring(0, 300)}`);
+      }
+      const xml = await response.text();
+      return parseXmlRpcResponse(xml);
+    } catch (error) {
+      if (!readOnly || attempt >= 3 || !(error instanceof Error) || !TRANSIENT_ODOO_ERROR.test(error.message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+    }
   }
-
-  const xml = await response.text();
-  return parseXmlRpcResponse(xml);
 }
+
+const READ_ONLY_ODOO_METHODS = new Set(['search_read', 'read', 'search', 'search_count', 'read_group', 'fields_get', 'name_search', 'authenticate', 'version', 'login']);
+const TRANSIENT_ODOO_ERROR = /TimeoutError|ClientDisconnected|timed out|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|fetch failed|HTTP 50[234]/i;
 
 // =============================================
 // Config helpers
