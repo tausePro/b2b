@@ -168,3 +168,10 @@ export function buildPeriodKpis(months: readonly ExecutiveMonth[], formatMonth: 
     ]),
   ];
 }
+
+/** Misma fecha un año antes (29 de febrero → 28), para comparar un período con el del año anterior. */
+export function shiftDateYear(date: string): string {
+  const year = Number(date.slice(0, 4)) - 1;
+  const monthDay = date.slice(5);
+  return monthDay === '02-29' ? `${year}-02-28` : `${year}-${monthDay}`;
+}
