@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
       return json({ board, canViewTeam });
     }
     const boards = await loadCommercialBoards(auth.admin, undefined, useCache);
-    return json({ team: boards.map((board) => ({ ...board, alerts: board.alerts.slice(0, 5), frequentInactive: board.frequentInactive.slice(0, 3) })), canViewTeam });
+    return json({ team: boards.map((board) => ({ ...board, alerts: board.alerts.slice(0, 5), frequentInactive: board.frequentInactive.slice(0, 3), clientList: [] })), canViewTeam });
   } catch (error) {
     return fail(error, 'get');
   }
