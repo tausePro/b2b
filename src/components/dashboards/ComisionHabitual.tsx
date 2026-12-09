@@ -7,7 +7,7 @@ import KpiCard from '@/components/ui/KpiCard';
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import {
   REGULAR_COMMISSION_LABELS, regularCommissionPeriod,
-  type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionLowMarginLine, type RegularCommissionReport,
+  type LowMarginCommissionKind, type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionLowMarginLine, type RegularCommissionReport,
 } from '@/lib/comisiones/habitual';
 
 const moneyFormatter = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -72,18 +72,32 @@ export function PackagingPayments({ payments }: { payments: PackagingCommissionP
 const dateFormatter = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const quantityFormatter = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 
-/** Productos facturados con margen menor al 15 % (pagan 0,5 %): factura, cliente y producto, sin costo ni margen. */
-export function LowMarginLines({ lines, showAdvisor }: { lines: RegularCommissionLowMarginLine[]; showAdvisor: boolean }) {
+const LOW_MARGIN_DETAIL: Record<LowMarginCommissionKind, { title: string; rate: string; description: string; empty: string }> = {
+  very_low_margin: {
+    title: 'Productos con margen menor al 10%', rate: '0%',
+    description: 'Productos facturados en el período cuyo margen quedó por debajo del 10%; por eso no pagan comisión. Aplica a todas las categorías, incluidos tóner genéricos y Empaques.',
+    empty: 'Ningún producto quedó con margen menor al 10% en esta consulta.',
+  },
+  low_margin: {
+    title: 'Productos con margen entre 10% y 15%', rate: '0,5%',
+    description: 'Productos generales facturados en el período con margen entre 10% y 15%; por eso su comisión es 0,5% en vez de 1%.',
+    empty: 'Ningún producto quedó con margen entre 10% y 15% en esta consulta.',
+  },
+};
+
+/** Productos facturados con margen menor al 10 % (pagan 0 %) o entre 10 % y 15 % (pagan 0,5 %): factura, cliente y producto, sin costo ni margen. */
+export function LowMarginLines({ kind, lines, showAdvisor }: { kind: LowMarginCommissionKind; lines: RegularCommissionLowMarginLine[]; showAdvisor: boolean }) {
   const [page, setPage] = useState(1);
+  const detail = LOW_MARGIN_DETAIL[kind];
   const totalPages = Math.max(1, Math.ceil(lines.length / 50));
   const current = Math.min(page, totalPages);
   return (
     <details className="overflow-hidden rounded-xl border border-border bg-white">
-      <summary className="cursor-pointer px-5 py-4 font-semibold">Productos con margen menor al 15% · 0,5% <span className="font-normal text-muted">({lines.length} {lines.length === 1 ? 'línea' : 'líneas'})</span></summary>
-      <p className="px-5 pb-3 text-xs text-muted">Productos facturados en el período cuyo margen quedó por debajo del 15%; por eso su comisión es 0,5% en vez de 1%. Las notas crédito aparecen con valor negativo.</p>
-      <div className="overflow-x-auto" role="region" aria-label="Productos con margen menor al 15%" tabIndex={0}>
+      <summary className="cursor-pointer px-5 py-4 font-semibold">{detail.title} · {detail.rate} <span className="font-normal text-muted">({lines.length} {lines.length === 1 ? 'línea' : 'líneas'})</span></summary>
+      <p className="px-5 pb-3 text-xs text-muted">{detail.description} Las notas crédito aparecen con valor negativo.</p>
+      <div className="overflow-x-auto" role="region" aria-label={detail.title} tabIndex={0}>
         <table className="w-full text-sm">
-          <caption className="sr-only">Líneas de factura con margen menor al 15%: fecha, factura, cliente, producto, cantidad, base sin IVA y comisión de 0,5%.</caption>
+          <caption className="sr-only">{`${detail.title}: fecha, factura, cliente, producto, cantidad, base sin IVA y comisión de ${detail.rate}.`}</caption>
           <thead><tr className="border-b border-border bg-background-light/50">
             <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Fecha</th>
             <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Factura</th>
@@ -92,7 +106,7 @@ export function LowMarginLines({ lines, showAdvisor }: { lines: RegularCommissio
             <th scope="col" className="px-4 py-3 text-left font-medium text-muted">Producto</th>
             <th scope="col" className={heading}>Cantidad</th>
             <th scope="col" className={heading}>Base sin IVA</th>
-            <th scope="col" className={heading}>Comisión 0,5%</th>
+            <th scope="col" className={heading}>Comisión {detail.rate}</th>
           </tr></thead>
           <tbody>{lines.slice((current - 1) * 50, current * 50).map(line => <tr key={line.id} className="border-b border-border/50">
             <td className="px-4 py-3 align-top whitespace-nowrap">{dateFormatter.format(new Date(`${line.invoiceDate}T12:00:00Z`))}</td>
@@ -106,8 +120,8 @@ export function LowMarginLines({ lines, showAdvisor }: { lines: RegularCommissio
           </tr>)}</tbody>
         </table>
       </div>
-      {lines.length === 0 && <p className="px-5 pb-4 text-sm text-muted">Ningún producto quedó con margen menor al 15% en esta consulta.</p>}
-      {totalPages > 1 && <nav aria-label="Páginas de productos con margen menor al 15%" className="flex items-center justify-between gap-3 p-4 text-sm"><span>Página {current} de {totalPages}</span><div className="flex gap-2"><button type="button" className={button} disabled={current <= 1} onClick={() => setPage(current - 1)}>Anterior</button><button type="button" className={button} disabled={current >= totalPages} onClick={() => setPage(current + 1)}>Siguiente</button></div></nav>}
+      {lines.length === 0 && <p className="px-5 pb-4 text-sm text-muted">{detail.empty}</p>}
+      {totalPages > 1 && <nav aria-label={`Páginas de ${detail.title.toLowerCase()}`} className="flex items-center justify-between gap-3 p-4 text-sm"><span>Página {current} de {totalPages}</span><div className="flex gap-2"><button type="button" className={button} disabled={current <= 1} onClick={() => setPage(current - 1)}>Anterior</button><button type="button" className={button} disabled={current >= totalPages} onClick={() => setPage(current + 1)}>Siguiente</button></div></nav>}
     </details>
   );
 }
@@ -150,7 +164,7 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
   const packaging = data?.breakdown.find(row => row.kind === 'packaging');
   return (
     <section className="space-y-4" aria-label="Comisión habitual por categoría">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Comisión habitual · Empaques 2%</h2><p className="mt-1 text-sm text-muted">Facturas publicadas sin IVA, menos notas crédito. El 2% se aplica a Soluciones de Empaques y sus subcategorías; el bono plataforma 0,5% conserva su liquidación separada.</p></div><button type="button" className={button} onClick={() => setRetry(value => value + 1)}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualizar comisión</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Comisión habitual · Empaques 2%</h2><p className="mt-1 text-sm text-muted">Facturas publicadas sin IVA, menos notas crédito. El 2% se aplica a Soluciones de Empaques y sus subcategorías, salvo los productos con margen menor al 10%, que no pagan comisión; el bono plataforma 0,5% conserva su liquidación separada.</p></div><button type="button" className={button} onClick={() => setRetry(value => value + 1)}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualizar comisión</button></div>
       {!current && <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted" role="status"><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />Consultando comisiones de Odoo…</div>}
       {current?.error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
       {data && packaging && <>
@@ -160,17 +174,18 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
           <KpiCard title="Mes previsto de pago de Empaques" value={commissionMonthLabel(data.paymentPeriod)} subtitle={data.completeMonth ? 'Mes facturado terminado; no confirma pago realizado' : 'Mes en curso: importe provisional'} icon={<CalendarDays className="h-5 w-5" aria-hidden="true" />} />
         </div>
         <div className="overflow-hidden rounded-xl border border-border bg-white"><CommissionBreakdown breakdown={data.breakdown} /></div>
-        <LowMarginLines lines={data.lowMarginLines ?? []} showAdvisor={data.canViewTeam} />
+        {(['very_low_margin', 'low_margin'] as const).map(kind => <LowMarginLines key={kind} kind={kind} lines={(data.lowMarginLines ?? []).filter(line => line.commissionKind === kind)} showAdvisor={data.canViewTeam} />)}
         {data.canViewTeam && <div className="overflow-x-auto rounded-xl border border-border bg-white" role="region" aria-label="Comisión mensual por asesora" tabIndex={0}>
-          <table className="w-full text-sm"><caption className="sr-only">Desglose de la comisión habitual por asesora; no incluye bono plataforma.</caption><thead><tr className="border-b border-border bg-background-light/50"><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Asesora</th><th scope="col" className={heading}>Base Empaques</th><th scope="col" className={heading}>Comisión Empaques 2%</th><th scope="col" className={heading}>Margen &lt; 15% · 0,5%</th><th scope="col" className={heading}>Otras comisiones</th><th scope="col" className={heading}>Total habitual</th></tr></thead>
+          <table className="w-full text-sm"><caption className="sr-only">Desglose de la comisión habitual por asesora; no incluye bono plataforma.</caption><thead><tr className="border-b border-border bg-background-light/50"><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Asesora</th><th scope="col" className={heading}>Base Empaques</th><th scope="col" className={heading}>Comisión Empaques 2%</th><th scope="col" className={heading}>Margen 10–15% · 0,5%</th><th scope="col" className={heading}>Margen &lt; 10% · 0%</th><th scope="col" className={heading}>Otras comisiones</th><th scope="col" className={heading}>Total habitual</th></tr></thead>
             <tbody>{data.advisors.map(advisor => {
               const pack = advisor.breakdown.find(row => row.kind === 'packaging')!;
               const low = advisor.breakdown.find(row => row.kind === 'low_margin');
-              const others = advisor.breakdown.filter(row => row.kind !== 'packaging' && row.kind !== 'low_margin');
+              const veryLow = advisor.breakdown.find(row => row.kind === 'very_low_margin');
+              const others = advisor.breakdown.filter(row => row.kind !== 'packaging' && row.kind !== 'low_margin' && row.kind !== 'very_low_margin');
               const otherKnown = roundCurrency(others.reduce((sum, row) => sum + row.knownCommission, 0));
               const otherMissing = others.some(row => row.commission === null);
-              const totalKnown = roundCurrency(otherKnown + pack.knownCommission + (low?.knownCommission ?? 0));
-              return <tr key={advisor.id ?? 'none'} className="border-b border-border/50"><th scope="row" className="px-4 py-3 text-left align-top font-medium">{advisor.name}</th><td className={cell}><Amount value={pack.netSales} /></td><td className={cell}><Amount value={pack.commission} known={pack.knownCommission} /></td><td className={cell}>{low ? <><Amount value={low.commission} known={low.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(low.netSales)}</span></> : 'No disponible'}</td><td className={cell}><Amount value={otherMissing ? null : otherKnown} known={otherKnown} /></td><td className={cell}><Amount value={otherMissing || pack.commission === null || low?.commission === null ? null : totalKnown} known={totalKnown} /></td></tr>;
+              const totalKnown = roundCurrency(otherKnown + pack.knownCommission + (low?.knownCommission ?? 0) + (veryLow?.knownCommission ?? 0));
+              return <tr key={advisor.id ?? 'none'} className="border-b border-border/50"><th scope="row" className="px-4 py-3 text-left align-top font-medium">{advisor.name}</th><td className={cell}><Amount value={pack.netSales} /></td><td className={cell}><Amount value={pack.commission} known={pack.knownCommission} /></td><td className={cell}>{low ? <><Amount value={low.commission} known={low.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(low.netSales)}</span></> : 'No disponible'}</td><td className={cell}>{veryLow ? <><Amount value={veryLow.commission} known={veryLow.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(veryLow.netSales)}</span></> : 'No disponible'}</td><td className={cell}><Amount value={otherMissing ? null : otherKnown} known={otherKnown} /></td><td className={cell}><Amount value={otherMissing || pack.commission === null || low?.commission === null || veryLow?.commission === null ? null : totalKnown} known={totalKnown} /></td></tr>;
             })}</tbody></table>
         </div>}
         <PackagingPayments payments={data.payments} />

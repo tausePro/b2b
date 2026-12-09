@@ -215,7 +215,7 @@ function assertTotals(totals: FinancialTotals, lines: FinancialLine[]) {
 }
 
 function assertCommissionBreakdown(breakdown: RegularCommissionBreakdown[], lines: FinancialLine[]) {
-  assert.deepEqual(breakdown.map(row => row.kind), ['general', 'low_margin', 'generic_toner', 'packaging', 'unknown']);
+  assert.deepEqual(breakdown.map(row => row.kind), ['general', 'low_margin', 'very_low_margin', 'generic_toner', 'packaging', 'unknown']);
   for (const row of breakdown) {
     const selected = lines.filter(line => line.commissionKind === row.kind);
     const sum = (values: number[]) => roundCurrency(values.reduce((total, value) => total + value, 0));
@@ -381,15 +381,15 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       assert.equal(independent.packagingIds.has(132), true);
       for (const id of [...independent.genericIds, ...independent.packagingIds]) assert.equal(regularCommissionRate(id, independent.genericIds, independent.packagingIds), 2);
       assert.equal(regularCommissionRate(25, independent.genericIds, independent.packagingIds), 1);
-      const counts = { generic_toner: 0, packaging: 0, general: 0, low_margin: 0, unknown: 0, refunds: 0, pendingMargin: 0 };
+      const counts = { generic_toner: 0, packaging: 0, general: 0, low_margin: 0, very_low_margin: 0, unknown: 0, refunds: 0, pendingMargin: 0 };
       for (const line of dataset.lines) {
         const product = line.productId === null ? undefined : independent.productById.get(line.productId);
         const categoryId = product ? relationId(product.categ_id) : null;
         const categoryKind = categoryId === null ? 'unknown' : independent.packagingIds.has(categoryId) ? 'packaging' : independent.genericIds.has(categoryId) ? 'generic_toner' : 'general';
         const margin = line.profit === null || line.netSales === 0 ? null : roundCurrency(line.profit / line.netSales * 100);
-        const kind = categoryKind === 'general' && margin !== null && margin < 15 ? 'low_margin' : categoryKind;
-        const rate = categoryKind === 'unknown' ? null : categoryKind !== 'general' ? 2 : line.netSales === 0 ? 1 : margin === null ? null : margin < 15 ? 0.5 : 1;
-        if (categoryKind === 'general' && rate === null) counts.pendingMargin++;
+        const kind = categoryKind === 'unknown' || margin === null ? categoryKind : margin < 10 ? 'very_low_margin' : categoryKind === 'general' && margin < 15 ? 'low_margin' : categoryKind;
+        const rate = categoryKind === 'unknown' ? null : line.netSales === 0 ? (categoryKind === 'general' ? 1 : 2) : margin === null ? null : margin < 10 ? 0 : categoryKind !== 'general' ? 2 : margin < 15 ? 0.5 : 1;
+        if (categoryKind !== 'unknown' && rate === null) counts.pendingMargin++;
         assert.equal(line.categoryId, categoryId);
         assert.equal(line.commissionKind, kind);
         assert.equal(line.commissionRate, rate);
@@ -475,11 +475,17 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       assert.ok(result.advisors.length > 0 && result.advisors.every(advisor => advisor.id === 44));
       assert.ok(result.payments.every(payment => payment.advisorId === 44 && payment.paymentMonth === '2026-10'));
       assert.deepEqual(Object.keys(result).sort(), [
-        'advisorId', 'advisors', 'breakdown', 'canViewTeam', 'completeMonth', 'currency', 'generatedAt', 'paymentPeriod', 'payments', 'period', 'range',
+        'advisorId', 'advisors', 'breakdown', 'canViewTeam', 'completeMonth', 'currency', 'generatedAt', 'lowMarginLines', 'paymentPeriod', 'payments', 'period', 'range',
       ]);
       const real = await loadFinancialDataset(admin, result.range, false, { advisorId: 44 });
       const rows = real.lines.filter(line => line.invoiceDate >= result.range.from && line.invoiceDate <= result.range.to);
       assertCommissionBreakdown(result.breakdown, rows);
+      const byId = (a: (number | string)[], b: (number | string)[]) => Number(a[0]) - Number(b[0]);
+      assert.deepEqual(result.lowMarginLines.map(line => [line.id, line.commissionKind]).sort(byId),
+        rows.filter(line => line.commissionKind === 'low_margin' || line.commissionKind === 'very_low_margin').map(line => [line.id, line.commissionKind]).sort(byId));
+      for (const line of result.lowMarginLines) {
+        assert.deepEqual(Object.keys(line).sort(), ['advisorName', 'clientName', 'commission', 'commissionKind', 'documentType', 'id', 'invoiceDate', 'invoiceName', 'netSales', 'productName', 'quantity', 'sku', 'unitName']);
+      }
       assert.ok(rows.some(line => line.commissionKind === 'packaging'));
       const manager = await admin.from('usuarios').select('id').eq('activo', true).in('rol', ['direccion', 'super_admin']).not('auth_id', 'is', null).limit(1).single();
       assert.ifError(manager.error);

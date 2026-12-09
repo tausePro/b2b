@@ -4,12 +4,15 @@ import type { FinancialLine, FinancialRange } from '@/lib/gerencia/finanzas';
 export const PACKAGING_CATEGORY_ID = 132;
 export const LOW_MARGIN_COMMISSION_THRESHOLD = 15;
 export const LOW_MARGIN_COMMISSION_RATE = 0.5;
-export type RegularCommissionKind = 'general' | 'low_margin' | 'generic_toner' | 'packaging' | 'unknown';
+export const NO_COMMISSION_MARGIN_THRESHOLD = 10;
+export type CommissionCategoryKind = 'general' | 'generic_toner' | 'packaging' | 'unknown';
+export type RegularCommissionKind = CommissionCategoryKind | 'low_margin' | 'very_low_margin';
+export type LowMarginCommissionKind = Extract<RegularCommissionKind, 'low_margin' | 'very_low_margin'>;
 export const REGULAR_COMMISSION_LABELS: Record<RegularCommissionKind, string> = {
-  general: 'General', low_margin: 'Margen menor al 15%', generic_toner: 'Tóner genéricos', packaging: 'Soluciones de Empaques', unknown: 'Categoría pendiente',
+  general: 'General', low_margin: 'Margen entre 10% y 15%', very_low_margin: 'Margen menor al 10%', generic_toner: 'Tóner genéricos', packaging: 'Soluciones de Empaques', unknown: 'Categoría pendiente',
 };
 const REGULAR_COMMISSION_RATES: Record<RegularCommissionKind, number | null> = {
-  general: 1, low_margin: LOW_MARGIN_COMMISSION_RATE, generic_toner: 2, packaging: 2, unknown: null,
+  general: 1, low_margin: LOW_MARGIN_COMMISSION_RATE, very_low_margin: 0, generic_toner: 2, packaging: 2, unknown: null,
 };
 
 export interface RegularCommissionBreakdown {
@@ -42,9 +45,10 @@ export interface RegularCommissionAdvisor {
   breakdown: RegularCommissionBreakdown[];
 }
 
-/** Línea facturada con margen menor al 15 % (paga 0,5 %). Solo datos de venta: sin costo ni margen. */
+/** Línea facturada con margen menor al 10 % (paga 0 %) o, en productos generales, entre 10 % y 15 % (paga 0,5 %). Solo datos de venta: sin costo ni margen. */
 export interface RegularCommissionLowMarginLine {
   id: number;
+  commissionKind: LowMarginCommissionKind;
   invoiceName: string;
   invoiceDate: string;
   documentType: 'out_invoice' | 'out_refund';
@@ -73,7 +77,7 @@ export interface RegularCommissionReport {
   lowMarginLines: RegularCommissionLowMarginLine[];
 }
 
-export function regularCommissionKind(categoryId: number | null, tonerCategories: ReadonlySet<number>, packagingCategories: ReadonlySet<number>): RegularCommissionKind {
+export function regularCommissionKind(categoryId: number | null, tonerCategories: ReadonlySet<number>, packagingCategories: ReadonlySet<number>): CommissionCategoryKind {
   if (categoryId === null) return 'unknown';
   if (packagingCategories.has(categoryId)) return 'packaging';
   return tonerCategories.has(categoryId) ? 'generic_toner' : 'general';
@@ -105,7 +109,7 @@ export function regularCommissionPeriod(period: string, today: string): Financia
 }
 
 export function summarizeRegularCommissions(lines: readonly FinancialLine[]): RegularCommissionBreakdown[] {
-  const kinds: RegularCommissionKind[] = ['general', 'low_margin', 'generic_toner', 'packaging', 'unknown'];
+  const kinds: RegularCommissionKind[] = ['general', 'low_margin', 'very_low_margin', 'generic_toner', 'packaging', 'unknown'];
   const buckets = new Map(kinds.map(kind => [kind, {
     kind, rate: REGULAR_COMMISSION_RATES[kind],
     netSales: 0, invoicedSales: 0, creditNotes: 0, knownCommission: 0,

@@ -134,7 +134,7 @@ export default function RendimientoAsesoras() {
                 <td className="px-3 py-3 text-right tabular-nums">{row.invoiceCount}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{row.clientCount}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{row.averageInvoice === null ? '—' : formatMoneyShort(row.averageInvoice)}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{row.lowMarginSales ? formatMoneyShort(row.lowMarginSales) : '—'}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{row.lowMarginSales ? formatMoneyShort(row.lowMarginSales) : '—'}{row.veryLowMarginSales !== 0 && <span className="block text-xs text-muted">&lt;10 %: {formatMoneyShort(row.veryLowMarginSales)}</span>}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{row.portalOrders.count}{row.portalOrders.count > 0 && <span className="block text-xs text-muted">{formatMoneyShort(row.portalOrders.value)}</span>}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{row.leads.assigned}{row.leads.assigned > 0 && <span className="block text-xs text-muted">{row.leads.converted} convertidos</span>}</td>
               </tr>
