@@ -12,6 +12,8 @@ import {
   type LeadLatestNote,
 } from '@/lib/leads/seguimiento.server';
 import { LEAD_ESTADOS } from '@/lib/leads/seguimiento';
+import { LEAD_GOALS_MIGRATION_MESSAGE, LeadGoalError, isNewClient, validateCitaDate } from '@/lib/leads/metas';
+import { clientStatusEvent, leadGoalsEnabled, resolveOdooClientForLead } from '@/lib/leads/metas.server';
 import { safeSendPushToUsers } from '@/lib/push/push.server';
 import { buildPushPayload } from '@/lib/push/shared';
 import {
@@ -358,7 +360,7 @@ export async function GET(request: NextRequest) {
       empaques_personalizado: detailByLeadId.get(lead.id) ?? null,
       asignado_nombre: typeof lead.asignado_a === 'string' ? advisorNames.get(lead.asignado_a) ?? null : null,
     }));
-    const features = { seguimiento: tracking, alcance: fullAccess ? 'todos' : 'propios' };
+    const features = { seguimiento: tracking, alcance: fullAccess ? 'todos' : 'propios', metas: tracking && await leadGoalsEnabled().catch(() => false) };
     const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' };
     if (leadId) {
       const eventos = await loadLeadEvents(results[0], tracking).catch(() => {
@@ -383,8 +385,14 @@ export async function PUT(request: NextRequest) {
     const fullAccess = userHasAnyRole(auth.actor, LEAD_MANAGER_ROLES);
 
     const body = await request.json();
-    const { id, estado, notas, asignado_a: assignedTo, nota } = body;
+    const { id, estado, notas, asignado_a: assignedTo, nota, cita_at: citaInput, odoo_partner_id: partnerInput } = body;
     if (!fullAccess && assignedTo !== undefined) return NextResponse.json({ error: 'La asignación de leads la hace Dirección.' }, { status: 403 });
+    let citaAt: string | null | undefined;
+    try { citaAt = citaInput === undefined ? undefined : validateCitaDate(citaInput); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Fecha de cita inválida.' }, { status: 400 }); }
+    if (partnerInput !== undefined && partnerInput !== null && (!Number.isSafeInteger(partnerInput) || partnerInput <= 0)) return NextResponse.json({ error: 'Cliente de Odoo inválido.' }, { status: 400 });
+    const partnerId = partnerInput as number | null | undefined;
+    if ((citaAt !== undefined || partnerId !== undefined) && !await leadGoalsEnabled().catch(() => false)) return NextResponse.json({ error: LEAD_GOALS_MIGRATION_MESSAGE }, { status: 409 });
 
     if (typeof id !== 'string' || id.length !== 36 || !LEAD_ID_PATTERN.test(id)) return NextResponse.json({ error: 'ID de lead inválido' }, { status: 400 });
     if (estado !== undefined && !['nuevo', 'contactado', 'convertido', 'descartado'].includes(estado)) return NextResponse.json({ error: 'Estado de lead inválido' }, { status: 400 });
@@ -419,6 +427,47 @@ export async function PUT(request: NextRequest) {
       events.push({ lead_id: id, tipo: 'asignacion', detalle: assignedAdvisor ? `Asignado a ${assignedAdvisor.nombre}` : 'Quedó sin asignar', usuario_id: auth.actor.id });
     }
     if (nota !== undefined) events.push({ lead_id: id, tipo: 'nota', detalle: nota.trim(), usuario_id: auth.actor.id });
+    // Cambio automático de estado (cita o cliente nuevo) cuando la solicitud no trae un estado explícito.
+    const moveTo = (next: 'contactado' | 'convertido') => {
+      const previous = (updateData.estado as string | undefined) ?? current.estado;
+      if (estado !== undefined || previous === next || (next === 'contactado' && previous !== 'nuevo')) return;
+      updateData.estado = next;
+      if (tracking && current.estado === 'nuevo' && !current.contactado_at) updateData.contactado_at = new Date().toISOString();
+      events.push({ lead_id: id, tipo: 'estado', detalle: `Estado: ${label(previous)} → ${label(next)}`, usuario_id: auth.actor.id });
+    };
+    if (citaAt !== undefined && citaAt !== (current.cita_at ?? null)) {
+      updateData.cita_at = citaAt;
+      events.push({ lead_id: id, tipo: 'estado', detalle: citaAt ? `Cita realizada el ${new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${citaAt}T12:00:00Z`))}` : 'Se desmarcó la cita realizada', usuario_id: auth.actor.id });
+      if (citaAt) moveTo('contactado');
+    }
+    if (partnerId !== undefined && partnerId !== (current.odoo_partner_id ?? null)) {
+      if (partnerId === null) {
+        Object.assign(updateData, { odoo_partner_id: null, odoo_partner_nombre: null, primera_factura: null, primera_factura_at: null, cliente_existente: false, odoo_revisado_at: null });
+        events.push({ lead_id: id, tipo: 'estado', detalle: `Se quitó el vínculo con ${current.odoo_partner_nombre ?? 'el cliente de Odoo'}`, usuario_id: auth.actor.id });
+      } else {
+        let odooUserId: number | null = null;
+        if (!fullAccess) {
+          const { data: seller } = await supabaseAdmin.from('usuarios').select('odoo_user_id').eq('id', auth.actor.id).maybeSingle();
+          odooUserId = Number(seller?.odoo_user_id);
+          if (!Number.isSafeInteger(odooUserId) || odooUserId <= 0) return NextResponse.json({ error: 'Tu usuario no tiene vendedor de Odoo vinculado. Pide a Dirección que vincule el cliente.' }, { status: 409 });
+        }
+        let resolved;
+        try { resolved = await resolveOdooClientForLead(partnerId, current.created_at, odooUserId); }
+        catch (error) {
+          if (error instanceof LeadGoalError) return NextResponse.json({ error: error.message }, { status: error.status });
+          console.error('[leads] vínculo Odoo', error);
+          return NextResponse.json({ error: 'No se pudo consultar Odoo. Intenta de nuevo en unos segundos.' }, { status: 502 });
+        }
+        const { data: linked, error: linkedError } = await supabaseAdmin.from('leads').select('id, nombre').eq('odoo_partner_id', resolved.id).neq('id', id).limit(1);
+        if (linkedError) throw linkedError;
+        if (linked?.[0]) return NextResponse.json({ error: `${resolved.name} ya está vinculado al lead de ${linked[0].nombre}.` }, { status: 409 });
+        Object.assign(updateData, { odoo_partner_id: resolved.id, odoo_partner_nombre: resolved.name, ...resolved.status, odoo_revisado_at: new Date().toISOString() });
+        events.push({ lead_id: id, tipo: 'estado', detalle: `Vinculado al cliente de Odoo ${resolved.name}`, usuario_id: auth.actor.id });
+        const statusEvent = clientStatusEvent(resolved.status);
+        if (statusEvent) events.push({ lead_id: id, tipo: 'estado', detalle: statusEvent, usuario_id: auth.actor.id });
+        if (isNewClient(resolved.status)) moveTo('convertido');
+      }
+    }
 
     let lead = current;
     if (Object.keys(updateData).length > 0) {

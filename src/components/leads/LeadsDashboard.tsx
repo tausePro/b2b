@@ -13,10 +13,12 @@ import {
   type LeadAttribution, type LeadEstado, type LeadOrigin,
 } from '@/lib/leads/seguimiento';
 import NuevoLeadDialog from '@/components/leads/NuevoLeadDialog';
+import LeadGoals from '@/components/leads/LeadGoals';
+import { isNewClient } from '@/lib/leads/metas';
 import { cn } from '@/lib/utils';
 
 type Chip = 'todos' | 'atrasados' | LeadEstado;
-type Loaded = { key: string; leads: LeadRow[]; tracking: boolean; ownOnly: boolean; advisors: { id: string; nombre: string }[]; warnings: string[]; error: string | null; now: number };
+type Loaded = { key: string; leads: LeadRow[]; tracking: boolean; goals: boolean; ownOnly: boolean; advisors: { id: string; nombre: string }[]; warnings: string[]; error: string | null; now: number };
 
 const card = 'rounded-2xl border border-border bg-white';
 const ESTADO_TONE: Record<string, string> = { nuevo: 'bg-blue-50 text-blue-700', contactado: 'bg-amber-50 text-amber-800', convertido: 'bg-emerald-50 text-emerald-800', descartado: 'bg-background-light text-muted' };
@@ -86,11 +88,11 @@ export default function LeadsDashboard() {
         const payload = await response.json().catch(() => null);
         if (!response.ok) throw new Error(payload?.error ?? 'No se pudieron cargar los leads.');
         setData({
-          key, leads: Array.isArray(payload.leads) ? payload.leads : [], tracking: Boolean(payload.features?.seguimiento), ownOnly: payload.features?.alcance === 'propios',
+          key, leads: Array.isArray(payload.leads) ? payload.leads : [], tracking: Boolean(payload.features?.seguimiento), goals: Boolean(payload.features?.metas), ownOnly: payload.features?.alcance === 'propios',
           advisors: Array.isArray(payload.asesoras) ? payload.asesoras : [], warnings: Array.isArray(payload.warnings) ? payload.warnings : [], error: null, now: Date.now(),
         });
       })
-      .catch((error) => { if (!controller.signal.aborted) setData({ key, leads: [], tracking: false, ownOnly: false, advisors: [], warnings: [], error: error instanceof Error ? error.message : 'No se pudieron cargar los leads.', now: Date.now() }); });
+      .catch((error) => { if (!controller.signal.aborted) setData({ key, leads: [], tracking: false, goals: false, ownOnly: false, advisors: [], warnings: [], error: error instanceof Error ? error.message : 'No se pudieron cargar los leads.', now: Date.now() }); });
     return () => controller.abort();
   }, [key, showAll]);
 
@@ -142,6 +144,8 @@ export default function LeadsDashboard() {
               {lead.empresa && <span className="text-sm text-muted">{lead.empresa}</span>}
               <span className={cn('rounded-md px-1.5 py-0.5 text-[11px] font-medium', ESTADO_TONE[lead.estado] ?? ESTADO_TONE.descartado)}>{estadoLabel(lead.estado)}</span>
               {overdue && <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-700">Sin contactar · {Math.floor(hoursSince(lead.created_at, now))} h</span>}
+              {lead.cita_at && <span className="rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-700">Cita realizada</span>}
+              {isNewClient(lead) && <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-medium text-white">Cliente nuevo</span>}
             </p>
             {!compact && lead.mensaje && <p className="mt-1 truncate text-sm text-foreground/80">{lead.mensaje}</p>}
             {lead.ultima_nota && (
@@ -169,7 +173,7 @@ export default function LeadsDashboard() {
   };
 
   const detail = selectedId && current ? (
-    <LeadDetail key={selectedId} leadId={selectedId} now={now} tracking={current.tracking} canAssign={!current.ownOnly} advisors={current.advisors} canDelete={canDelete && !current.ownOnly}
+    <LeadDetail key={selectedId} leadId={selectedId} now={now} tracking={current.tracking} goals={current.goals} canAssign={!current.ownOnly} advisors={current.advisors} canDelete={canDelete && !current.ownOnly}
       onClose={() => setSelectedId(null)} onUpdated={updateLead} onDeleted={removeLead} />
   ) : null;
 
@@ -193,6 +197,7 @@ export default function LeadsDashboard() {
       {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Cargando leads…</p>}
       {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
       {current && !current.tracking && !current.error && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Asignación de asesoras, tiempo de respuesta e historial de notas se activan al ejecutar la migración 056 en Supabase.</p>}
+      {current && current.tracking && !current.goals && !current.ownOnly && !current.error && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Citas realizadas, clientes nuevos y sus metas se activan al ejecutar la migración 058 en Supabase.</p>}
       {current?.warnings.map((warning) => <p key={warning} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
 
       {current && !current.error && <>
@@ -232,6 +237,8 @@ export default function LeadsDashboard() {
             <p className="mt-2 text-xs text-muted">{summary.googleAds.count} leads · {summary.googleAds.converted} convertidos</p>
           </article>
         </div>
+
+        {current.goals && <LeadGoals ownOnly={current.ownOnly} />}
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[3fr_2fr]">
           <section aria-labelledby="leads-embudo" className={cn(card, 'p-5')}>
