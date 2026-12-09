@@ -35,6 +35,7 @@ import {
 import { canAccessDashboardPath } from '../src/lib/auth/routeAccess';
 import { buildOpenBalanceReport, overdueDays, receivableOnlyReport, summarizeOpenBalances, summarizeOpenInvoices, type OpenInvoiceDocument } from '../src/lib/gerencia/cartera';
 import { PACKAGING_CATEGORY_ID, nextCommissionMonth, packagingPaymentSchedule, regularCommissionKind, regularCommissionPeriod, summarizeRegularCommissions } from '../src/lib/comisiones/habitual';
+import { ADMIN_COMMISSION_RATE, summarizeAdminCommission } from '../src/lib/comisiones/administrador';
 
 const DAY_MS = 86_400_000;
 
@@ -338,6 +339,10 @@ test('margen menor al 15% en líneas reales de octubre: general comisiona 0,5%, 
   assert.deepEqual(lineCommissionRule('general', 100000, 15000), { kind: 'general', rate: 1 });
   const breakdown = summarizeRegularCommissions([safe, toner]);
   assert.deepEqual(breakdown.filter(row => row.lineCount).map(row => [row.kind, row.netSales, row.commission]), [['low_margin', 14800000, 74000], ['generic_toner', 105000, 2100]]);
+  // Comisión de administrador: entre 10% y 15% paga la mitad del 0,01%, también en tóner; sin costo queda pendiente.
+  const adminCommission = summarizeAdminCommission([safe, toner, pending]);
+  assert.deepEqual(adminCommission.tiers.map(row => [row.tier, row.netSales, row.commission, row.lineCount]), [['full', 0, 0, 0], ['half', 14905000, 745.25, 2], ['zero', 0, 0, 0], ['pending', 14800000, null, 1]]);
+  assert.deepEqual([adminCommission.commission, adminCommission.knownCommission, adminCommission.pendingLines], [null, 745.25, 1]);
 });
 
 test('margen menor al 10% en líneas reales: 0% en general, nota crédito, tóner genérico y Empaques; Empaques entre 10% y 15% conserva 2%', () => {
@@ -385,6 +390,12 @@ test('margen menor al 10% en líneas reales: 0% en general, nota crédito, tóne
   const lines = [general, refund, toner, packaging, packagingKeeps];
   assert.deepEqual(summarizeRegularCommissions(lines).filter(row => row.lineCount).map(row => [row.kind, row.netSales, row.commission, row.lineCount]), [['very_low_margin', -2984868, 0, 4], ['packaging', 1975266, 39505.32, 1]]);
   assert.deepEqual(packagingPaymentSchedule(lines, { from: '2026-09-01', to: '2026-11-30' }).map(row => [row.advisorName, row.invoiceMonth, row.netSales, row.commission]), [['VANESA PATIÑO GALVIS', '2026-09', 1975266, 39505.32]]);
+  // Comisión de administrador (0,01%): Empaques no comisiona aunque su margen sea alto; menor al 10% no paga; servicios con costo cero pagan completo.
+  assert.equal(ADMIN_COMMISSION_RATE, 0.01);
+  assert.deepEqual([general, refund, toner, packaging, packagingKeeps].map(line => line.categoryKind), ['general', 'general', 'generic_toner', 'packaging', 'packaging']);
+  const adminCommission = summarizeAdminCommission([...lines, ...zeroCostLines()]);
+  assert.deepEqual(adminCommission.tiers.map(row => [row.tier, row.netSales, row.commission, row.lineCount]), [['full', 1450000, 145, 3], ['half', 0, 0, 0], ['zero', -2998728, 0, 3], ['pending', 0, null, 0]]);
+  assert.deepEqual([adminCommission.netSales, adminCommission.packagingSales, adminCommission.commission, adminCommission.pendingLines], [-1548728, 1989126, 145, 0]);
 });
 
 test('redondeo monetario: centavos simétricos, medios centavos y ausencia de cero negativo', () => {
