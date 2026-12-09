@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { getFinancialReport } from './finanzas.server';
 import type { FinancialGroup, FinancialRange } from './finanzas';
 import { percentChange, shiftDateYear } from './resumen';
@@ -21,6 +22,7 @@ export interface AdvisorPerformanceRow {
   clientCount: number;
   averageInvoice: number | null;
   lowMarginSales: number;
+  veryLowMarginSales: number;
   goal: number | null;
   goalProgress: number | null;
   portalOrders: { count: number; value: number };
@@ -99,12 +101,14 @@ export async function getAdvisorPerformance(admin: SupabaseClient, range: Financ
     const previousValue = previousSales.get(group.key) ?? 0;
     const previousYearValue = previousYearSales.get(group.key) ?? 0;
     const goal = group.portalAdvisorId ? goalByAdvisor.get(group.portalAdvisorId) ?? null : null;
+    const veryLowMarginSales = group.commissionBreakdown?.find((row) => row.kind === 'very_low_margin')?.netSales ?? 0;
     return {
       key: group.key, odooUserId: group.id, portalAdvisorId: group.portalAdvisorId ?? null, name: group.name,
       sales: group.netSales, previousSales: previousValue, previousYearSales: previousYearValue,
       changeVsPrevious: percentChange(group.netSales, previousValue), changeVsPreviousYear: percentChange(group.netSales, previousYearValue),
       profit: group.profit, marginPercent: group.marginPercent, invoiceCount: group.invoiceCount, clientCount: group.clientCount, averageInvoice: group.averageInvoice,
-      lowMarginSales: group.commissionBreakdown?.find((row) => row.kind === 'low_margin')?.netSales ?? 0,
+      lowMarginSales: roundCurrency((group.commissionBreakdown?.find((row) => row.kind === 'low_margin')?.netSales ?? 0) + veryLowMarginSales),
+      veryLowMarginSales,
       goal, goalProgress: goal && goal > 0 ? Math.round(group.netSales / goal * 1000) / 10 : null,
       portalOrders: group.portalAdvisorId ? portalOrders.get(group.portalAdvisorId) ?? { count: 0, value: 0 } : { count: 0, value: 0 },
       leads: group.portalAdvisorId ? leadStats.get(group.portalAdvisorId) ?? { assigned: 0, converted: 0 } : { assigned: 0, converted: 0 },
