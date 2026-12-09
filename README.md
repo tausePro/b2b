@@ -140,6 +140,12 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 - "Productos por cliente" (`/dashboard/productos-cliente`) también para asesoras, limitado a sus clientes asignados en Odoo (`res.partner.user_id` = su `odoo_user_id`; el buscador filtra y el detalle responde 403 si el cliente no es suyo; sin vendedor vinculado responde 409). Dirección y Super Admin ven todos.
 - Por producto: último precio unitario facturado (sin IVA, con descuento) con su fecha, y promedio ponderado del período (valor facturado / cantidad, sin notas crédito), con marca si el último subió o bajó más de 0,5 %. El Excel incluye ambos de referencia. Solo precio de venta: sin costo ni margen.
 
+## Tablero comercial: detalle por indicador, ventas e informe PDF (v2.14.65)
+
+- Cada número de "Clientes asignados en Odoo" (asignados, compraron este mes, al día, seguimiento, prioritarias, inactivos, sin compras) y "Oportunidades abiertas" abre la lista de esos clientes, con el mismo criterio del número: última compra, ritmo, facturado del mes y de 12 meses, estado, última gestión y enlace a "Productos por cliente". "Alertas sin gestionar" filtra la lista de contacto.
+- "Qué vendió y a quién" (`GET /api/comercial/tablero/ventas`): facturas del mes en curso con el nombre de la asesora en Odoo, por cliente (participación, facturas y notas crédito) y con sus productos (cantidad y valor). Sin costo ni margen. Suma lo mismo que "Ventas del mes". La asesora solo consulta las suyas y Dirección cualquiera, también desde la vista de equipo.
+- "Generar informe PDF": imprime desde el navegador (Guardar como PDF) un informe con ventas, meta y proyección, clientes, a quién le vendió con sus productos principales, gestión del mes, recuperados y a quién contactar. Sin librerías nuevas.
+
 ## Leads: citas, clientes nuevos y metas (v2.14.63, migración 058)
 
 - **Cita realizada**: casilla con fecha en el detalle del lead (no puede ser futura). Si el lead estaba en "Nuevo", pasa a "Contactado". Cuenta en el mes de la fecha de la cita.

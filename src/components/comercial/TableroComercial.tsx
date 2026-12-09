@@ -1,31 +1,30 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Loader2, RefreshCw, Target, Users } from 'lucide-react';
+import { AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, FileText, ListChecks, Loader2, RefreshCw, Target, Users } from 'lucide-react';
 import type { AdvisorBoard, ClientRow } from '@/lib/comercial/tablero.server';
 import { ALERT_ACTIONS } from '@/lib/comercial/tablero';
 import { cn, formatCOP } from '@/lib/utils';
+import ClientesDetalle from './ClientesDetalle';
+import InformeComercial from './InformeComercial';
+import VentasDetalle, { useSalesDetail } from './VentasDetalle';
+import { CLIENT_FILTERS, LEVEL_STYLE, actionLabel, card, dateLabel, pct, type ClientFilter } from './formato';
 
 type Payload = { board?: AdvisorBoard; team?: AdvisorBoard[]; canViewTeam: boolean };
 type AlertFilter = 'todas' | 'prioritaria' | 'seguimiento' | 'inactivo' | 'sin_gestion';
-const LEVEL_STYLE = {
-  prioritaria: { label: 'Prioritaria', chip: 'bg-red-50 text-red-700', border: 'border-l-red-500' },
-  seguimiento: { label: 'Seguimiento', chip: 'bg-amber-50 text-amber-800', border: 'border-l-amber-400' },
-  inactivo: { label: 'Inactivo +6 meses', chip: 'bg-slate-100 text-slate-600', border: 'border-l-slate-300' },
-  al_dia: { label: 'Al día', chip: 'bg-emerald-50 text-emerald-800', border: 'border-l-emerald-400' },
-} as const;
 
-const card = 'rounded-2xl border border-border bg-white p-5';
 const input = 'min-h-11 w-full rounded-xl border border-border bg-white px-3 text-sm';
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-sm font-semibold text-white disabled:opacity-50';
+const secondary = 'inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-white px-3 text-sm font-medium hover:bg-background-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50';
 const TREND = {
   creciendo: { label: 'Creciendo', tone: 'bg-emerald-50 text-emerald-800', Icon: ArrowUpRight },
   estable: { label: 'Estable', tone: 'bg-slate-100 text-slate-700', Icon: ArrowRight },
   bajando: { label: 'Bajando', tone: 'bg-red-50 text-red-700', Icon: ArrowDownRight },
 } as const;
-const pct = (value: number | null) => (value === null ? 'sin base de comparación' : `${value > 0 ? '+' : ''}${value.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
-const dateLabel = (iso: string) => new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso.slice(0, 10)}T12:00:00Z`));
-const actionLabel = (value: string) => ALERT_ACTIONS.find((action) => action.value === value)?.label ?? value;
+const CLIENT_COUNTERS = [
+  ['compraron', 'boughtThisMonth', ''], ['al_dia', 'active', 'text-emerald-700'], ['seguimiento', 'followUp', 'text-amber-700'],
+  ['prioritaria', 'priority', 'text-red-700'], ['inactivo', 'inactive', 'text-slate-600'], ['sin_compras', 'withoutPurchases', 'text-muted'],
+] as const;
 
 async function send(method: 'POST' | 'PUT', body: Record<string, unknown>) {
   const response = await fetch('/api/comercial/tablero', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -123,8 +122,24 @@ function AlertItem({ row, board, canEditThreshold, onSaved }: { row: ClientRow; 
   );
 }
 
-function AdvisorView({ board, canEdit, onSaved }: { board: AdvisorBoard; canEdit: boolean; onSaved: () => void }) {
+function AdvisorView({ board, canEdit, onSaved, initialSalesOpen = false }: { board: AdvisorBoard; canEdit: boolean; onSaved: () => void; initialSalesOpen?: boolean }) {
   const [filter, setFilter] = useState<AlertFilter>('todas');
+  const [clientFilter, setClientFilter] = useState<ClientFilter | null>(null);
+  const [salesOpen, setSalesOpen] = useState(initialSalesOpen);
+  const [printing, setPrinting] = useState(false);
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
+  const salesDetail = useSalesDetail(board.advisor.id, salesOpen || printing);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const alertsRef = useRef<HTMLElement>(null);
+  // El informe incluye el detalle de ventas: se imprime cuando termina de cargar (o con el aviso si no se pudo).
+  useEffect(() => {
+    if (!printing || salesDetail.loading) return;
+    const timer = window.setTimeout(() => { window.print(); setPrinting(false); }, 100);
+    return () => window.clearTimeout(timer);
+  }, [printing, salesDetail.loading]);
+  const reveal = (target: HTMLElement | null) => window.requestAnimationFrame(() => target?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  const openClients = (value: ClientFilter) => { setClientFilter(value); reveal(detailRef.current); };
+  const openSales = () => { setSalesOpen(true); reveal(detailRef.current); };
   const { sales, clients } = board;
   const actionable = (row: ClientRow) => row.alert?.level === 'prioritaria' || row.alert?.level === 'seguimiento';
   const alerts = board.alerts.filter((row) => filter === 'todas' ? actionable(row) : filter === 'sin_gestion' ? actionable(row) && !row.lastAction : row.alert?.level === filter);
@@ -133,7 +148,14 @@ function AdvisorView({ board, canEdit, onSaved }: { board: AdvisorBoard; canEdit
     ['sin_gestion', 'Sin gestionar', board.management.unmanaged], ['inactivo', 'Inactivos +6 meses', clients.inactive],
   ];
   return (
-    <div className="space-y-6">
+    <>
+    <div className="space-y-6 print:hidden">
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={() => (salesOpen ? setSalesOpen(false) : openSales())} aria-expanded={salesOpen} className={secondary}><ListChecks className="h-4 w-4" aria-hidden="true" />{salesOpen ? 'Ocultar qué vendió' : 'Qué vendió y a quién'}</button>
+        <button type="button" disabled={printing} onClick={() => { setPrintedAt(new Date().toISOString()); setPrinting(true); }} className={secondary}>
+          {printing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <FileText className="h-4 w-4" aria-hidden="true" />}{printing ? 'Preparando informe…' : 'Generar informe PDF'}
+        </button>
+      </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
         <section aria-labelledby="ventas-mes" className={card}>
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="ventas-mes" className="text-sm text-muted">Ventas del mes · al {dateLabel(board.today)}</h2><TrendChip board={board} /></div>
@@ -148,17 +170,29 @@ function AdvisorView({ board, canEdit, onSaved }: { board: AdvisorBoard; canEdit
               <div className="mt-2 h-2.5 rounded-full bg-background-light" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, sales.goalProgress ?? 0)} aria-label="Cumplimiento de la meta"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, sales.goalProgress ?? 0)}%` }} /></div>
             </> : <p className="text-sm text-muted">Sin meta para este mes.</p>}
             <p className="mt-2 text-sm text-muted">A este ritmo cerrarías el mes en <strong className="text-foreground">{formatCOP(sales.projection)}</strong>{sales.goal ? ` (${Math.round(sales.projection / sales.goal * 100)} % de la meta)` : ''}.</p>
+            <button type="button" onClick={openSales} className="mt-2 text-sm font-medium text-[#5c7004] hover:underline">Ver a qué clientes se le vendió y qué productos →</button>
           </div>
           {canEdit && (board.features.gestion ? <GoalEditor board={board} onSaved={onSaved} /> : <p className="mt-4 border-t border-border pt-4 text-sm text-amber-800">Las metas se cargan al ejecutar la migración 057.</p>)}
         </section>
         <section aria-labelledby="mis-clientes" className={card}>
           <h2 id="mis-clientes" className="flex items-center gap-2 text-sm text-muted"><Users className="h-4 w-4" aria-hidden="true" />Clientes asignados en Odoo</h2>
-          <p className="mt-2 text-3xl font-semibold tabular-nums">{clients.assigned}</p>
-          <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-            {([['Compraron este mes', clients.boughtThisMonth, ''], ['Al día con su ritmo', clients.active, 'text-emerald-700'], ['En seguimiento', clients.followUp, 'text-amber-700'], ['Prioritarias', clients.priority, 'text-red-700'], ['Inactivos +6 meses', clients.inactive, 'text-slate-600'], ['Sin compras en 18 meses', clients.withoutPurchases, 'text-muted']] as const)
-              .map(([label, value, tone]) => <div key={label} className="rounded-xl bg-background-light p-3"><dt className="text-xs text-muted">{label}</dt><dd className={cn('text-lg font-semibold tabular-nums', tone)}>{value}</dd></div>)}
-          </dl>
+          <button type="button" aria-pressed={clientFilter === 'todos'} onClick={() => openClients('todos')} className="mt-2 rounded-lg text-3xl font-semibold tabular-nums hover:underline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Ver los ${clients.assigned} clientes asignados`}>{clients.assigned}</button>
+          <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+            {CLIENT_COUNTERS.map(([value, field, tone]) => (
+              <button key={value} type="button" aria-pressed={clientFilter === value} onClick={() => openClients(value)}
+                className={cn('rounded-xl bg-background-light p-3 text-left hover:ring-2 hover:ring-primary/40 focus-visible:outline-2 focus-visible:outline-primary', clientFilter === value && 'ring-2 ring-foreground')}>
+                <span className="block text-xs text-muted">{CLIENT_FILTERS[value].label}</span>
+                <span className={cn('block text-lg font-semibold tabular-nums', tone)}>{clients[field]}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted">Toca cualquier número para ver de qué clientes se trata.</p>
         </section>
+      </div>
+
+      <div ref={detailRef} className="scroll-mt-24 space-y-4">
+        {clientFilter && <ClientesDetalle key={clientFilter} board={board} filter={clientFilter} onClose={() => setClientFilter(null)} />}
+        {salesOpen && <VentasDetalle state={salesDetail} onClose={() => setSalesOpen(false)} />}
       </div>
 
       {board.features.gestion && (
@@ -166,8 +200,8 @@ function AdvisorView({ board, canEdit, onSaved }: { board: AdvisorBoard; canEdit
           <h2 id="gestion-mes" className="font-semibold">Gestión del mes</h2>
           <dl className="mt-3 grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
             <div className="rounded-xl bg-emerald-50 p-3"><dt className="text-xs text-emerald-800">Clientes recuperados</dt><dd className="text-lg font-semibold tabular-nums text-emerald-900">{board.management.recovered.count}</dd><dd className="text-xs text-emerald-800">{formatCOP(board.management.recovered.value)} comprados desde su regreso</dd></div>
-            <div className="rounded-xl bg-background-light p-3"><dt className="text-xs text-muted">Oportunidades abiertas</dt><dd className="text-lg font-semibold tabular-nums">{board.management.opportunities.count}</dd><dd className="text-xs text-muted">{formatCOP(board.management.opportunities.value)} estimados</dd></div>
-            <div className="rounded-xl bg-background-light p-3"><dt className="text-xs text-muted">Alertas sin gestionar</dt><dd className="text-lg font-semibold tabular-nums text-amber-700">{board.management.unmanaged}</dd><dd className="text-xs text-muted">de {board.clients.priority + board.clients.followUp} por contactar</dd></div>
+            <div className="rounded-xl bg-background-light p-3"><dt className="text-xs text-muted">Oportunidades abiertas</dt><dd><button type="button" onClick={() => openClients('oportunidad')} className="text-lg font-semibold tabular-nums hover:underline" aria-label={`Ver las ${board.management.opportunities.count} oportunidades abiertas`}>{board.management.opportunities.count}</button></dd><dd className="text-xs text-muted">{formatCOP(board.management.opportunities.value)} estimados</dd></div>
+            <div className="rounded-xl bg-background-light p-3"><dt className="text-xs text-muted">Alertas sin gestionar</dt><dd><button type="button" onClick={() => { setFilter('sin_gestion'); reveal(alertsRef.current); }} className="text-lg font-semibold tabular-nums text-amber-700 hover:underline" aria-label={`Ver las ${board.management.unmanaged} alertas sin gestionar`}>{board.management.unmanaged}</button></dd><dd className="text-xs text-muted">de {board.clients.priority + board.clients.followUp} por contactar</dd></div>
             <div className="rounded-xl bg-background-light p-3"><dt className="text-xs text-muted">Clientes gestionados</dt><dd className="text-lg font-semibold tabular-nums">{board.management.managed30d}</dd><dd className="text-xs text-muted">en los últimos 30 días</dd></div>
           </dl>
           {board.recovered.length > 0 && (
@@ -200,7 +234,7 @@ function AdvisorView({ board, canEdit, onSaved }: { board: AdvisorBoard; canEdit
         </section>
       )}
 
-      <section aria-labelledby="alertas" className="space-y-3">
+      <section ref={alertsRef} aria-labelledby="alertas" className="scroll-mt-24 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="alertas" className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />A quién contactar</h2>
           <div role="group" aria-label="Filtrar alertas" className="-mx-1 flex gap-2 overflow-x-auto px-1">
@@ -218,10 +252,12 @@ function AdvisorView({ board, canEdit, onSaved }: { board: AdvisorBoard; canEdit
         </ul>
       </section>
     </div>
+    <InformeComercial board={board} sales={salesDetail.data} salesError={salesDetail.error} printedAt={printedAt} />
+    </>
   );
 }
 
-function TeamView({ team, onOpen }: { team: AdvisorBoard[]; onOpen: (id: string) => void }) {
+function TeamView({ team, onOpen }: { team: AdvisorBoard[]; onOpen: (id: string, sales?: boolean) => void }) {
   const total = team.reduce((sum, board) => ({ sales: sum.sales + board.sales.sales, previous: sum.previous + board.sales.previousMonth }), { sales: 0, previous: 0 });
   return (
     <div className="space-y-4">
@@ -239,7 +275,10 @@ function TeamView({ team, onOpen }: { team: AdvisorBoard[]; onOpen: (id: string)
                 <span className="text-emerald-800">{board.management.recovered.count} recuperados ({formatCOP(board.management.recovered.value)})</span> · {board.management.unmanaged} sin gestionar · {board.management.opportunities.count} oportunidades
               </p>
             )}
-            <button type="button" onClick={() => onOpen(board.advisor.id)} className="mt-3 inline-flex min-h-10 items-center gap-1 rounded-xl border border-border px-3 text-sm font-medium hover:bg-background-light">Ver tablero<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => onOpen(board.advisor.id)} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-border px-3 text-sm font-medium hover:bg-background-light">Ver tablero<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+              <button type="button" onClick={() => onOpen(board.advisor.id, true)} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-border px-3 text-sm font-medium hover:bg-background-light"><ListChecks className="h-4 w-4" aria-hidden="true" />Qué vendió y a quién</button>
+            </div>
           </li>
         ))}
       </ul>
@@ -250,6 +289,7 @@ function TeamView({ team, onOpen }: { team: AdvisorBoard[]; onOpen: (id: string)
 /** Tablero comercial (pedido de Gerencia): ventas, clientes y alertas por ritmo de compra. */
 export default function TableroComercial() {
   const [advisorId, setAdvisorId] = useState<string | null>(null);
+  const [openSales, setOpenSales] = useState(false);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ key: string; data: Payload | null; error: string | null } | null>(null);
   const forceRef = useRef(false);
@@ -276,7 +316,7 @@ export default function TableroComercial() {
   const board = data?.board;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
         <div>
           {advisorId && <button type="button" onClick={() => setAdvisorId(null)} className="mb-2 inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Volver al equipo</button>}
           <h1 className="text-2xl font-semibold tracking-tight">{board ? `Tablero comercial · ${board.advisor.name}` : 'Tablero comercial'}</h1>
@@ -284,10 +324,10 @@ export default function TableroComercial() {
         </div>
         <button type="button" onClick={() => { forceRef.current = true; setRevision((value) => value + 1); }} aria-label="Actualizar con los datos más recientes de Odoo" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-white px-3 hover:bg-background-light"><RefreshCw className="h-4 w-4" aria-hidden="true" /></button>
       </div>
-      {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Calculando con Odoo; puede tardar unos segundos…</p>}
-      {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
-      {board && <AdvisorView board={board} canEdit={Boolean(data?.canViewTeam)} onSaved={() => setRevision((value) => value + 1)} />}
-      {data?.team && <TeamView team={data.team} onOpen={setAdvisorId} />}
+      {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted print:hidden"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Calculando con Odoo; puede tardar unos segundos…</p>}
+      {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 print:hidden">{current.error}</p>}
+      {board && <AdvisorView key={board.advisor.id} board={board} canEdit={Boolean(data?.canViewTeam)} onSaved={() => setRevision((value) => value + 1)} initialSalesOpen={openSales} />}
+      {data?.team && <TeamView team={data.team} onOpen={(id, sales) => { setOpenSales(Boolean(sales)); setAdvisorId(id); }} />}
     </div>
   );
 }

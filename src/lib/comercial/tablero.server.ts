@@ -4,8 +4,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { authenticate, read, readGroup, searchRead, type OdooSession } from '@/lib/odoo/client';
 import { getServerOdooConfig } from '@/lib/odoo/serverConfig';
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
-import { FinancialDataError, getOdooReportCompany } from '@/lib/gerencia/finanzas.server';
+import { FinancialDataError, getOdooReportCompany, loadFinancialDataset } from '@/lib/gerencia/finanzas.server';
 import { percentChange, samePeriod, shiftMonth } from '@/lib/gerencia/resumen';
+import { buildSalesDetail, type AdvisorSalesDetail } from './ventasDetalle';
 import {
   clientAlert, goalProgress, isRecovered, MIN_PURCHASES_FOR_PATTERN, monthProjection, purchasePattern, trendStatus, valueSince,
   type ClientAlert, type PurchasePattern, type TrendStatus,
@@ -26,12 +27,16 @@ export interface ManagementSummary {
 }
 export interface ClientRow {
   partnerId: number; name: string; lastPurchase: string | null; purchases: number; sales12m: number;
+  /** Facturado al cliente en el mes en curso (facturas, sin notas crédito). */
+  monthSales: number;
   boughtThisMonth: boolean; pattern: PurchasePattern | null; alert: ClientAlert | null; lastAction: ClientAction | null;
 }
 export interface ClientCounts { assigned: number; boughtThisMonth: number; active: number; followUp: number; priority: number; inactive: number; withoutPurchases: number }
 export interface AdvisorBoard {
   advisor: AdvisorRef; today: string; sales: SalesSnapshot; clients: ClientCounts;
   alerts: ClientRow[]; frequentInactive: ClientRow[]; features: { gestion: boolean };
+  /** Todos los clientes asignados (para abrir cada indicador y ver de qué clientes se trata). */
+  clientList: ClientRow[];
   /** Gestión del mes: sin gestionar, gestionadas (30 días), oportunidades abiertas y recuperados del mes. */
   management: ManagementSummary;
   /** Clientes que volvieron a comprar en el mes después de gestionar su alerta. */
@@ -196,9 +201,11 @@ async function buildBoards(admin: SupabaseClient, advisors: AdvisorRef[], today:
         opportunities.count++;
         opportunities.value = roundCurrency(opportunities.value + (action.valor ?? 0));
       }
+      let monthSales = 0;
+      for (const [day, amount] of entry?.days ?? []) if (day >= `${month}-01`) monthSales += amount;
       return {
         partnerId, name: String(partner.name ?? 'Cliente'), lastPurchase, purchases: Math.max(dates.length, ordered.length), sales12m: entry?.sales12m ?? 0,
-        boughtThisMonth: Boolean(lastPurchase && lastPurchase >= `${month}-01`), pattern,
+        monthSales: roundCurrency(monthSales), boughtThisMonth: Boolean(lastPurchase && lastPurchase >= `${month}-01`), pattern,
         alert: lastPurchase ? clientAlert(lastPurchase, today, pattern, thresholdByPartner.get(partnerId)) : null,
         lastAction: closed ? null : action,
       };
@@ -225,6 +232,7 @@ async function buildBoards(admin: SupabaseClient, advisors: AdvisorRef[], today:
       alerts,
       frequentInactive: alerts.filter((row) => row.purchases >= FREQUENT_MIN_PURCHASES).slice(0, 10),
       features: { gestion: tracking },
+      clientList: [...rows].sort((a, b) => b.monthSales - a.monthSales || b.sales12m - a.sales12m || a.name.localeCompare(b.name, 'es')),
       management: {
         unmanaged: alerts.filter((row) => !row.lastAction && row.alert?.level !== 'inactivo').length, managed30d, opportunities,
         recovered: { count: recovered.length, value: roundCurrency(recovered.reduce((sum, client) => sum + client.valueSince, 0)) },
@@ -264,4 +272,15 @@ export async function loadCommercialBoards(admin: SupabaseClient, advisorIds?: s
 
 export function clearCommercialBoardCache() {
   cache.clear();
+}
+
+/** Ventas del mes en curso de una asesora (facturas con su nombre en Odoo): clientes, facturas y productos, sin costo ni margen. */
+export async function loadAdvisorMonthSales(admin: SupabaseClient, advisorId: string): Promise<AdvisorSalesDetail | null> {
+  const advisor = (await loadCommercialAdvisors(admin)).find((row) => row.id === advisorId);
+  if (!advisor) return null;
+  const today = getBogotaCalendarDate();
+  const range = { from: `${today.slice(0, 7)}-01`, to: today };
+  const dataset = await loadFinancialDataset(admin, range, true, { advisorId: advisor.odooUserId });
+  const lines = dataset.lines.filter((line) => line.invoiceDate >= range.from && line.invoiceDate <= range.to && line.advisorId === advisor.odooUserId);
+  return { advisorId: advisor.id, advisorName: advisor.name, range, generatedAt: dataset.generatedAt, ...buildSalesDetail(lines) };
 }
