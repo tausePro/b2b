@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Loader2, Mail, MessageCircle, Phone, Trash2, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Loader2, Mail, MessageCircle, Phone, Search, Trash2, X } from 'lucide-react';
 import EmpaquesDetalle from '@/components/leads/EmpaquesDetalle';
+import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
 import type { EmpaquesPersonalizadosDetalle } from '@/lib/empaques/personalizados-shared';
 import {
   ATTRIBUTION_LABELS, LEAD_ESTADOS, formatTimeAgo, leadAttribution, leadSource, whatsappLink, type LeadTrackingInput,
@@ -22,8 +23,101 @@ export interface LeadRow extends LeadTrackingInput {
   empaques_personalizado: EmpaquesPersonalizadosDetalle | null;
   /** Última nota de gestión (o la nota del sistema anterior), visible en la lista. */
   ultima_nota?: { detalle: string; created_at: string | null; autor: string | null } | null;
+  /** Migración 058: cita realizada y cliente de Odoo vinculado (cliente nuevo según su primera factura). */
+  cita_at?: string | null;
+  odoo_partner_id?: number | null;
+  odoo_partner_nombre?: string | null;
+  primera_factura?: string | null;
+  primera_factura_at?: string | null;
+  cliente_existente?: boolean;
 }
 export interface LeadEventView { id: string; tipo: string; detalle: string; created_at: string; autor: string | null }
+type SaveLead = (name: string, body: Record<string, unknown>, success: string) => Promise<void>;
+interface OdooClientOption { id: number; name: string; vat: string | null; city: string | null }
+
+const dayFormatter = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayLabel = (value: string) => dayFormatter.format(new Date(`${value}T12:00:00Z`));
+
+function ClientStatus({ lead }: { lead: LeadRow }) {
+  const tone = 'mt-2 rounded-lg px-2.5 py-1.5 text-xs';
+  if (!lead.primera_factura_at || !lead.primera_factura) return <p className={cn(tone, 'bg-amber-50 text-amber-900')}>Aún sin facturas en Odoo. Se revisa automáticamente: con su primera factura cuenta como cliente nuevo.</p>;
+  return lead.cliente_existente
+    ? <p className={cn(tone, 'bg-background-light text-muted')}>Ya era cliente: su primera factura ({lead.primera_factura}, {dayLabel(lead.primera_factura_at)}) es anterior al lead. No cuenta como cliente nuevo.</p>
+    : <p className={cn(tone, 'bg-emerald-50 font-medium text-emerald-800')}>Cliente nuevo · primera factura {lead.primera_factura} del {dayLabel(lead.primera_factura_at)}.</p>;
+}
+
+/** Cita realizada (casilla con fecha) y cliente de Odoo vinculado, que cuentan para las metas mensuales. */
+function CitaYCliente({ lead, disabled, onSave }: { lead: LeadRow; disabled: boolean; onSave: SaveLead }) {
+  const today = getBogotaCalendarDate();
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState<{ loading: boolean; results: OdooClientOption[]; error: string | null } | null>(null);
+  const runSearch = async (event: FormEvent) => {
+    event.preventDefault();
+    if (query.trim().length < 2) return;
+    setSearch({ loading: true, results: [], error: null });
+    try {
+      const response = await fetch(`/api/leads/clientes-odoo?q=${encodeURIComponent(query.trim())}`, { cache: 'no-store' });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error ?? 'No se pudo buscar en Odoo.');
+      setSearch({ loading: false, results: Array.isArray(data?.clientes) ? data.clientes : [], error: null });
+    } catch (error) {
+      setSearch({ loading: false, results: [], error: error instanceof Error ? error.message : 'No se pudo buscar en Odoo.' });
+    }
+  };
+  return (
+    <section aria-labelledby="lead-cita-cliente" className="space-y-4 rounded-xl border border-border p-4 text-sm">
+      <h3 id="lead-cita-cliente" className="font-semibold">Cita y cliente nuevo</h3>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="inline-flex min-h-11 items-center gap-2 font-medium">
+          <input type="checkbox" className="h-5 w-5 accent-[#5c7004]" checked={Boolean(lead.cita_at)} disabled={disabled}
+            onChange={(event) => void onSave('cita', { cita_at: event.target.checked ? today : null }, event.target.checked ? 'Cita realizada registrada.' : 'Cita desmarcada.')} />
+          Cita realizada
+        </label>
+        {lead.cita_at && (
+          <label className="inline-flex items-center gap-2 text-muted">Fecha
+            <input type="date" value={lead.cita_at} min="2024-01-01" max={today} disabled={disabled}
+              onChange={(event) => { if (event.target.value && event.target.value !== lead.cita_at) void onSave('cita', { cita_at: event.target.value }, 'Fecha de la cita actualizada.'); }}
+              className="min-h-10 rounded-lg border border-border px-2 text-foreground" />
+          </label>
+        )}
+      </div>
+      <div>
+        <p className="font-medium">Cliente en Odoo</p>
+        {lead.odoo_partner_id ? (
+          <>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{lead.odoo_partner_nombre ?? `Cliente Odoo #${lead.odoo_partner_id}`}</span>
+              <button type="button" disabled={disabled} onClick={() => void onSave('cliente', { odoo_partner_id: null }, 'Se quitó el vínculo con Odoo.')} className="text-xs font-medium text-red-700 hover:underline disabled:opacity-50">Quitar vínculo</button>
+            </p>
+            <ClientStatus lead={lead} />
+          </>
+        ) : (
+          <form onSubmit={runSearch} className="mt-1 space-y-2">
+            <div className="flex gap-2">
+              <label htmlFor="lead-odoo-buscar" className="sr-only">Buscar el cliente en Odoo</label>
+              <input id="lead-odoo-buscar" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nombre, NIT o correo" className="min-h-11 min-w-0 flex-1 rounded-xl border border-border px-3" />
+              <button type="submit" disabled={disabled || query.trim().length < 2 || search?.loading} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border px-3 font-medium hover:bg-background-light disabled:opacity-50"><Search className="h-4 w-4" aria-hidden="true" />Buscar</button>
+            </div>
+            <p className="text-xs text-muted">Vincula el cliente cuando esté creado en Odoo. Cuenta como cliente nuevo con su primera factura.</p>
+            {search?.loading && <p role="status" className="flex items-center gap-2 text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Buscando en Odoo…</p>}
+            {search?.error && <p role="alert" className="text-red-700">{search.error}</p>}
+            {search && !search.loading && !search.error && (search.results.length > 0 ? (
+              <ul className="divide-y divide-border rounded-xl border border-border">
+                {search.results.map((client) => (
+                  <li key={client.id}>
+                    <button type="button" disabled={disabled} onClick={() => void onSave('cliente', { odoo_partner_id: client.id }, `Vinculado a ${client.name}.`)} className="w-full px-3 py-2 text-left hover:bg-background-light disabled:opacity-50">
+                      {client.name}<span className="block text-xs text-muted">{[client.vat && `NIT ${client.vat}`, client.city].filter(Boolean).join(' · ') || 'Sin NIT registrado'}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-muted" role="status">Sin resultados en Odoo.</p>)}
+          </form>
+        )}
+      </div>
+    </section>
+  );
+}
 
 const dateFormatter = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
 const ATTRIBUTION_TONE = { google_ads: 'bg-fuchsia-50 text-fuchsia-700', utm: 'bg-blue-50 text-blue-700', organico: 'bg-background-light text-muted' } as const;
@@ -40,10 +134,12 @@ export function AttributionChip({ lead }: { lead: Pick<LeadTrackingInput, 'gclid
 }
 
 /** Panel de detalle del lead: contacto, estado, asignación, empaque personalizado, atribución y actividad. */
-export default function LeadDetail({ leadId, now, tracking, canAssign, advisors, canDelete, onClose, onUpdated, onDeleted }: {
+export default function LeadDetail({ leadId, now, tracking, goals = false, canAssign, advisors, canDelete, onClose, onUpdated, onDeleted }: {
   leadId: string;
   now: number;
   tracking: boolean;
+  /** Migración 058: cita realizada y cliente nuevo. */
+  goals?: boolean;
   /** Dirección asigna; la asesora solo ve a quién está asignado. */
   canAssign: boolean;
   advisors: { id: string; nombre: string }[];
@@ -160,6 +256,8 @@ export default function LeadDetail({ leadId, now, tracking, canAssign, advisors,
             <dt className="text-muted">Fuente</dt><dd>{leadSource(lead.fuente).label}</dd>
             <dt className="text-muted">Llegó</dt><dd>{formatTimeAgo(lead.created_at, now)} · {dateFormatter.format(new Date(lead.created_at))}</dd>
           </dl>
+
+          {goals && <CitaYCliente lead={lead} disabled={saving !== null} onSave={save} />}
 
           {lead.mensaje && <blockquote className="whitespace-pre-wrap break-words rounded-xl bg-background-light p-4 text-sm">“{lead.mensaje}”</blockquote>}
           {lead.empaques_personalizado && <EmpaquesDetalle detail={lead.empaques_personalizado} />}

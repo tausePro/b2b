@@ -139,6 +139,14 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 - "Productos por cliente" (`/dashboard/productos-cliente`) también para asesoras, limitado a sus clientes asignados en Odoo (`res.partner.user_id` = su `odoo_user_id`; el buscador filtra y el detalle responde 403 si el cliente no es suyo; sin vendedor vinculado responde 409). Dirección y Super Admin ven todos.
 - Por producto: último precio unitario facturado (sin IVA, con descuento) con su fecha, y promedio ponderado del período (valor facturado / cantidad, sin notas crédito), con marca si el último subió o bajó más de 0,5 %. El Excel incluye ambos de referencia. Solo precio de venta: sin costo ni margen.
 
+## Leads: citas, clientes nuevos y metas (v2.14.63, migración 058)
+
+- **Cita realizada**: casilla con fecha en el detalle del lead (no puede ser futura). Si el lead estaba en "Nuevo", pasa a "Contactado". Cuenta en el mes de la fecha de la cita.
+- **Cliente nuevo**: la asesora vincula el lead con su cliente de Odoo (busca por nombre, NIT o correo; la asesora ve sus clientes y los que no tienen vendedor, Dirección todos). Es cliente nuevo cuando la primera factura publicada del cliente es del día de llegada del lead (hora Bogotá) o posterior; si es anterior queda como "ya era cliente" y no cuenta. Cuenta en el mes de esa primera factura y el lead pasa a "Convertido". Un cliente solo se vincula a un lead.
+- La revisión de primeras facturas se hace al vincular y, para los vinculados sin factura, al consultar las metas (máximo cada 6 horas por lead).
+- **Metas mensuales** (`metas_leads`): Dirección y Super Admin cargan por asesora el número de citas y de clientes nuevos en Leads › Metas del mes; vacío = sin meta. La asesora ve las suyas en "Mis leads".
+- APIs: `GET/PUT /api/leads/metas`, `GET /api/leads/clientes-odoo`, y `PUT /api/leads` acepta `cita_at` y `odoo_partner_id`. Sin la migración 058 responden 409 y la pantalla lo avisa. La migración agrega un trigger para que el formulario público no pueda escribir estos campos.
+
 ## Leads: sitio web separado de la prospección (v2.14.54)
 
 - En Leads, el selector "Sitio web / Prospección / Todos" (`filterByOrigin`) define los indicadores, el embudo, el origen y la lista. Dirección ve por defecto el sitio web y la asesora todos sus leads. La prospección (`registro_asesora`) no entra en el plazo de 2 horas (`isLeadOverdue`). "Gestión por asesora" cuenta ambos orígenes.
