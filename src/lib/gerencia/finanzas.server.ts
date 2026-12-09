@@ -198,7 +198,7 @@ async function fetchInvoicePeriod(session: OdooSession, range: FinancialRange, s
 async function fetchDataset(admin: SupabaseClient, session: OdooSession, range: FinancialRange, scope: FinancialDatasetScope): Promise<FinancialDataset> {
   const previous = previousFinancialRange(range);
   const warnings = [
-    'Comisión habitual calculada: 1% general y 0,5% para líneas generales con margen bruto menor al 15% (sin costo verificado queda pendiente); 2% para tóner genéricos (categoría 26) y Soluciones de Empaques (categoría 132), incluidas sus subcategorías, sin importar el margen. No registra pagos ni modifica liquidaciones.',
+    'Comisión habitual calculada: 1% general y 0,5% para líneas generales con margen bruto entre 10% y 15%; 2% para tóner genéricos (categoría 26) y Soluciones de Empaques (categoría 132), incluidas sus subcategorías; 0% para cualquier línea con margen bruto menor al 10%, también tóner y Empaques. Sin costo verificado la comisión queda pendiente. No registra pagos ni modifica liquidaciones.',
     'Empaques: el mes previsto de pago es el siguiente al mes de la factura o nota crédito. Las notas crédito conservan su signo y ajustan la comisión; el bono plataforma 0,5% se calcula por separado.',
     'La clasificación de producto y el vendedor son los registrados actualmente en Odoo. Las consultas históricas no sustituyen liquidaciones anteriores.',
     'Utilidad bruta comercial según costo de factura, igual que el margen de Odoo; no es utilidad neta después de gastos. Los servicios sin costo registrado (rentas, mantenimientos, envíos y demás productos tipo servicio) se toman con costo cero por definición de Gerencia. La mercancía con costo cero suma su venta completa como utilidad y se señala para revisión; los costos no disponibles o inconsistentes quedan pendientes.',
@@ -325,10 +325,11 @@ async function fetchDataset(admin: SupabaseClient, session: OdooSession, range: 
             line.marginPercent = null;
             line.issues = line.issues.filter(issue => issue !== ZERO_RECORDED_COST_ISSUE);
             line.issues.push('Los costos de las líneas no concilian con la cabecera de factura.');
-            if (line.commissionKind === 'general' || line.commissionKind === 'low_margin') {
-              const rule = lineCommissionRule('general', line.netSales, null);
+            if (line.commissionKind !== 'unknown') {
+              const rule = lineCommissionRule(regularCommissionKind(line.categoryId, genericCategoryIds, packagingCategoryIds), line.netSales, null);
               line.commissionKind = rule.kind;
               line.commissionRate = rule.rate;
+              line.commissionPaymentMonth = rule.kind === 'packaging' ? nextCommissionMonth(line.invoiceDate) : null;
               line.commission = line.advisorId === null ? null : calculateRegularCommission(line.netSales, rule.rate);
               if (rule.rate === null) line.issues.push(PENDING_MARGIN_COMMISSION_ISSUE);
             }

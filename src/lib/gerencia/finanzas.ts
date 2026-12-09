@@ -1,7 +1,7 @@
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import {
-  LOW_MARGIN_COMMISSION_RATE, LOW_MARGIN_COMMISSION_THRESHOLD, PACKAGING_CATEGORY_ID, packagingPaymentSchedule, regularCommissionKind, summarizeRegularCommissions,
-  type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionKind,
+  LOW_MARGIN_COMMISSION_RATE, LOW_MARGIN_COMMISSION_THRESHOLD, NO_COMMISSION_MARGIN_THRESHOLD, PACKAGING_CATEGORY_ID, packagingPaymentSchedule, regularCommissionKind, summarizeRegularCommissions,
+  type CommissionCategoryKind, type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionKind,
 } from '@/lib/comisiones/habitual';
 
 export const GENERIC_TONER_CATEGORY_ID = 26;
@@ -9,7 +9,7 @@ export const FINANCIAL_MAX_DAYS = 366;
 export const FINANCIAL_PAGE_SIZE = 100;
 export const FINANCIAL_DAILY_TREND_MAX_DAYS = 62;
 export const ZERO_RECORDED_COST_ISSUE = 'Mercancía con costo cero en Odoo: la venta completa cuenta como utilidad, igual que en Odoo. Revisa si el producto requiere costo.';
-export const PENDING_MARGIN_COMMISSION_ISSUE = 'Comisión pendiente: sin costo verificado no se puede confirmar si el margen es menor al 15% (0,5%) o no (1%).';
+export const PENDING_MARGIN_COMMISSION_ISSUE = 'Comisión pendiente: sin costo verificado no se puede confirmar el margen (menor al 10% paga 0%; en productos generales, entre 10% y 15% paga 0,5%).';
 
 export type FinancialChannel = 'portal' | 'mixed' | 'other';
 export interface FinancialRange { from: string; to: string }
@@ -121,7 +121,7 @@ export interface FinancialReport {
   trendGranularity: 'day' | 'month';
   trend: FinancialTrend[];
   lines: FinancialLine[];
-  /** Todas las líneas del período que pagan comisión de margen bajo (margen menor al 15 %). */
+  /** Todas las líneas del período con comisión reducida por margen: menor al 10 % (0 %) y, en productos generales, entre 10 % y 15 % (0,5 %). */
   lowMarginLines?: FinancialLine[];
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   warnings: string[];
@@ -199,18 +199,20 @@ export function regularCommissionRate(categoryId: number | null, genericCategory
 export function calculateRegularCommission(base: number, rate: number | null): number | null {
   if (!Number.isFinite(base)) throw new Error('La base de comisión no es válida.');
   if (rate === null) return null;
-  if (rate !== LOW_MARGIN_COMMISSION_RATE && rate !== 1 && rate !== 2) throw new Error('La tasa habitual debe ser 0,5%, 1% o 2%.');
+  if (rate !== 0 && rate !== LOW_MARGIN_COMMISSION_RATE && rate !== 1 && rate !== 2) throw new Error('La tasa habitual debe ser 0%, 0,5%, 1% o 2%.');
   return roundCurrency(base * rate / 100);
 }
 
-export function lineCommissionRule(categoryKind: RegularCommissionKind, netSales: number, profit: number | null): { kind: RegularCommissionKind; rate: number | null } {
+export function lineCommissionRule(categoryKind: CommissionCategoryKind, netSales: number, profit: number | null): { kind: RegularCommissionKind; rate: number | null } {
   if (categoryKind === 'unknown') return { kind: 'unknown', rate: null };
-  if (categoryKind !== 'general') return { kind: categoryKind, rate: 2 };
-  if (netSales === 0) return { kind: 'general', rate: 1 };
-  if (profit === null) return { kind: 'general', rate: null };
-  return roundCurrency(profit / netSales * 100) < LOW_MARGIN_COMMISSION_THRESHOLD
+  const categoryRate = categoryKind === 'general' ? 1 : 2;
+  if (netSales === 0) return { kind: categoryKind, rate: categoryRate };
+  if (profit === null) return { kind: categoryKind, rate: null };
+  const margin = roundCurrency(profit / netSales * 100);
+  if (margin < NO_COMMISSION_MARGIN_THRESHOLD) return { kind: 'very_low_margin', rate: 0 };
+  return categoryKind === 'general' && margin < LOW_MARGIN_COMMISSION_THRESHOLD
     ? { kind: 'low_margin', rate: LOW_MARGIN_COMMISSION_RATE }
-    : { kind: 'general', rate: 1 };
+    : { kind: categoryKind, rate: categoryRate };
 }
 
 export function financialMargin(profit: number | null, sales: number): number | null {
@@ -395,7 +397,7 @@ export function buildFinancialReport(allLines: readonly FinancialLine[], range: 
       return { date, netSales: totals.netSales, profit: totals.profit, commission: totals.commission };
     }),
     lines: ordered.slice((page - 1) * FINANCIAL_PAGE_SIZE, page * FINANCIAL_PAGE_SIZE),
-    lowMarginLines: current.filter((line) => line.commissionKind === 'low_margin')
+    lowMarginLines: current.filter((line) => line.commissionKind === 'low_margin' || line.commissionKind === 'very_low_margin')
       .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceId - a.invoiceId || a.id - b.id),
     pagination: { page, pageSize: FINANCIAL_PAGE_SIZE, total: details.length, totalPages },
     warnings: [...new Set(warnings)],

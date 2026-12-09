@@ -34,7 +34,7 @@ import {
 
 import { canAccessDashboardPath } from '../src/lib/auth/routeAccess';
 import { buildOpenBalanceReport, overdueDays, receivableOnlyReport, summarizeOpenBalances, summarizeOpenInvoices, type OpenInvoiceDocument } from '../src/lib/gerencia/cartera';
-import { PACKAGING_CATEGORY_ID, nextCommissionMonth, regularCommissionKind, regularCommissionPeriod, summarizeRegularCommissions } from '../src/lib/comisiones/habitual';
+import { PACKAGING_CATEGORY_ID, nextCommissionMonth, packagingPaymentSchedule, regularCommissionKind, regularCommissionPeriod, summarizeRegularCommissions } from '../src/lib/comisiones/habitual';
 
 const DAY_MS = 86_400_000;
 
@@ -263,11 +263,13 @@ test('Empaques paga el mes siguiente sin inventar día de pago y conserva cambio
   assert.throws(() => regularCommissionPeriod('2026-11', '2026-10-23'));
   assert.throws(() => regularCommissionPeriod('2026-13', '2026-10-23'));
   const empty = summarizeRegularCommissions([]);
-  assert.deepEqual(empty.map(row => [row.kind, row.rate]), [['general', 1], ['low_margin', 0.5], ['generic_toner', 2], ['packaging', 2], ['unknown', null]]);
+  assert.deepEqual(empty.map(row => [row.kind, row.rate]), [['general', 1], ['low_margin', 0.5], ['very_low_margin', 0], ['generic_toner', 2], ['packaging', 2], ['unknown', null]]);
   assert.ok(empty.every(row => row.commission === 0 && row.netSales === 0 && row.lineCount === 0));
 });
-test('aritmética de comisión: base neta al 0,5%, 1% o 2% sin sumar el bono separado del 0,5%', () => {
+test('aritmética de comisión: base neta al 0%, 0,5%, 1% o 2% sin sumar el bono separado del 0,5%', () => {
   assert.equal(PLATFORM_BONUS_PERCENT, 0.5);
+  assert.equal(calculateRegularCommission(100, 0), 0);
+  assert.equal(calculateRegularCommission(-3040728, 0), 0);
   assert.equal(calculateRegularCommission(100, 0.5), 0.5);
   assert.equal(calculateRegularCommission(100, 1), 1);
   assert.equal(calculateRegularCommission(100, 2), 2);
@@ -289,12 +291,12 @@ test('aritmética de devoluciones y descuentos: conserva bases y comisiones nega
   assert.equal(calculateRegularCommission(-100, 2), -2);
 });
 
-test('comisión: rechaza bases no finitas y tasas distintas de las tres autorizadas', () => {
+test('comisión: rechaza bases no finitas y tasas distintas de las cuatro autorizadas', () => {
   for (const base of [NaN, Infinity, -Infinity]) {
-    for (const rate of [0.5, 1, 2, null]) assert.throws(() => calculateRegularCommission(base, rate), /base/);
+    for (const rate of [0, 0.5, 1, 2, null]) assert.throws(() => calculateRegularCommission(base, rate), /base/);
   }
-  for (const rate of [0, 0.25, 1.5, 2.5, -1, 100, NaN, Infinity]) {
-    assert.throws(() => calculateRegularCommission(100, rate), /0,5%, 1% o 2%/);
+  for (const rate of [0.25, 1.5, 2.5, -1, 100, NaN, Infinity]) {
+    assert.throws(() => calculateRegularCommission(100, rate), /0%, 0,5%, 1% o 2%/);
   }
 });
 
@@ -336,6 +338,53 @@ test('margen menor al 15% en líneas reales de octubre: general comisiona 0,5%, 
   assert.deepEqual(lineCommissionRule('general', 100000, 15000), { kind: 'general', rate: 1 });
   const breakdown = summarizeRegularCommissions([safe, toner]);
   assert.deepEqual(breakdown.filter(row => row.lineCount).map(row => [row.kind, row.netSales, row.commission]), [['low_margin', 14800000, 74000], ['generic_toner', 105000, 2100]]);
+});
+
+test('margen menor al 10% en líneas reales: 0% en general, nota crédito, tóner genérico y Empaques; Empaques entre 10% y 15% conserva 2%', () => {
+  const invoice = (fields: Record<string, unknown>) => ({ company_id: [1, 'INVERSIONES IMPRIMA SAS'], currency_id: [8, 'COP'], companyCurrencyId: 8, ...fields });
+  const packagingIds = new Set([132, 128, 139]);
+  const normalize = (head: Record<string, unknown>, line: Record<string, unknown>, product: Record<string, unknown>) => normalizeFinancialLine(invoice(head), line, product, new Set([26]), new Set(), null, packagingIds);
+  const general = normalize(
+    { id: 269117, name: 'INIM22509', move_type: 'out_invoice', invoice_date: '2026-09-01', invoice_user_id: [11, 'ADRIANA LUCIA ARROYO FUENTES'], commercial_partner_id: [2493, 'SURAGAS S.A'], partner_id: [2493, 'SURAGAS S.A'], amount_untaxed: 1258790, amount_untaxed_signed: 1258790, margin_signed: 270048.66, cost_total: 988741.34 },
+    { id: 921597, move_id: [269117, 'INIM22509 (PED-2026-0041 (4aa3866c))'], name: '[1200400062] LAPICERO RETRACTIL OFFI-ESCO GEL (NEGRO)\nLAPICERO RETRACTIL OFFI-ESCO GEL', product_id: [1827, '[1200400062] LAPICERO RETRACTIL OFFI-ESCO GEL (NEGRO)'], product_uom_id: [1, 'Units'], quantity: 10, balance: -7000, price_subtotal: 7000, purchase_price: 654.31, margin: 456.9, margin_signed: 456.9, sale_line_ids: [254722] },
+    { id: 1827, default_code: '1200400062', categ_id: [21, 'Suministros de Oficina / Papelería / Escritura'], type: 'consu' });
+  assert.equal(general.marginPercent, 6.53);
+  assert.deepEqual([general.commissionKind, general.commissionRate, general.commission], ['very_low_margin', 0, 0]);
+  const refund = normalize(
+    { id: 271492, name: 'RINV/2026/97', move_type: 'out_refund', invoice_date: '2026-09-11', invoice_user_id: [10, 'GLORIA PATRICIA GOMEZ MONCADA'], commercial_partner_id: [17, 'ARIS MINING SEGOVIA'], partner_id: [17, 'ARIS MINING SEGOVIA'], amount_untaxed: 8066328, amount_untaxed_signed: -8066328, margin_signed: -1046147, cost_total: -7020181 },
+    { id: 929380, move_id: [271492, 'RINV/2026/97 (Reversión de: INIM22790, nota crédito [...])'], name: '[1300100326] TONER ORIGINAL HP 151A (W1510A) NEGRO', product_id: [9456, '[1300100326] TONER ORIGINAL HP 151A (W1510A) NEGRO'], product_uom_id: [1, 'Units'], quantity: 8, balance: 3040728, price_subtotal: 3040728, purchase_price: 380000, margin: 728, margin_signed: -728, sale_line_ids: [257917] },
+    { id: 9456, default_code: '1300100326', categ_id: [25, 'Suministros de Oficina / Suministros de impresión / Toner originales'], type: 'consu' });
+  assert.deepEqual([refund.netSales, refund.profit, refund.commissionKind, refund.commissionRate, refund.commission], [-3040728, -728, 'very_low_margin', 0, 0]);
+  const toner = normalize(
+    { id: 280599, name: 'INIM24499', move_type: 'out_invoice', invoice_date: '2026-11-23', invoice_user_id: [8, 'Carolina Arias Valencia'], commercial_partner_id: [1229, 'MECANIZADOS GIRAR S A S'], partner_id: [1229, 'MECANIZADOS GIRAR S A S'], amount_untaxed: 207500, amount_untaxed_signed: 207500, margin_signed: 54558.84, cost_total: 152941.16 },
+    { id: 962985, move_id: [280599, 'INIM24499'], name: '[1300200120] TONER GENERICO HPCB435A/CB436A/CE285A/CE278A', product_id: [2156, '[1300200120] TONER GENERICO HPCB435A/CB436A/CE285A/CE278A'], product_uom_id: [1, 'Units'], quantity: 1, balance: -35000, price_subtotal: 35000, purchase_price: 38235.29, margin: -3235.29, margin_signed: -3235.29, sale_line_ids: [268263] },
+    { id: 2156, default_code: '1300200120', categ_id: [26, 'Suministros de Oficina / Suministros de impresión / Toner genéricos'], type: 'consu' });
+  assert.equal(toner.marginPercent, -9.24);
+  assert.deepEqual([toner.commissionKind, toner.commissionRate, toner.commission], ['very_low_margin', 0, 0]);
+  const packagingHead = { id: 280037, name: 'INIM24617', move_type: 'out_invoice', invoice_date: '2026-11-30', invoice_user_id: [44, 'VANESA PATIÑO GALVIS'], commercial_partner_id: [3679, 'VIEJO DE MONTE S.A.S.'], partner_id: [3679, 'VIEJO DE MONTE S.A.S.'], amount_untaxed: 42480, amount_untaxed_signed: 42480, margin_signed: 2280, cost_total: 40200 };
+  const packagingLine = { id: 960953, move_id: [280037, 'INIM24617'], name: '[2300500001] (LI1004) PLATO CUADRADO 15 X 15 - X 20 UND', product_id: [10240, '[2300500001] (LI1004) PLATO CUADRADO 15 X 15 - X 20 UND'], product_uom_id: [1, 'Units'], quantity: 3, balance: -13860, price_subtotal: 13860, purchase_price: 4400, margin: 660, margin_signed: 660, sale_line_ids: [268323] };
+  const packagingProduct = { id: 10240, default_code: '2300500001', categ_id: [139, 'Soluciones de Empaques / Platos Biodegradables'], type: 'consu' };
+  const packaging = normalize(packagingHead, packagingLine, packagingProduct);
+  assert.equal(packaging.marginPercent, 4.76);
+  assert.deepEqual([packaging.commissionKind, packaging.commissionRate, packaging.commission, packaging.commissionPaymentMonth], ['very_low_margin', 0, 0, null]);
+  const packagingPending = normalize(packagingHead, { ...packagingLine, purchase_price: false }, packagingProduct);
+  assert.deepEqual([packagingPending.commissionKind, packagingPending.commissionRate, packagingPending.commission, packagingPending.commissionPaymentMonth], ['packaging', null, null, '2026-12']);
+  assert.ok(packagingPending.issues.includes(PENDING_MARGIN_COMMISSION_ISSUE));
+  const packagingKeeps = normalize(
+    { id: 269880, name: 'INIM22777', move_type: 'out_invoice', invoice_date: '2026-09-09', invoice_user_id: [44, 'VANESA PATIÑO GALVIS'], commercial_partner_id: [4511, 'Maria Jose Zuluaga Tobon'], partner_id: [4511, 'Maria Jose Zuluaga Tobon'], amount_untaxed: 1975266, amount_untaxed_signed: 1975266, margin_signed: 219474, cost_total: 1755792 },
+    { id: 924793, move_id: [269880, 'INIM22777'], name: '[2300100196] (D49914) EMPAQUE RECIPLUS CON IMPRESION DIGITAL VALVULA - PEEL 500G CAFE LA COLINA LOGITRACS', product_id: [13339, '[2300100196] (D49914) EMPAQUE RECIPLUS CON IMPRESION DIGITAL VALVULA - PEEL 500G CAFE LA COLINA LOGITRACS'], product_uom_id: [1, 'Units'], quantity: 534, balance: -1975266, price_subtotal: 1975266, purchase_price: 3288, margin: 219474, margin_signed: 219474, sale_line_ids: [257564] },
+    { id: 13339, default_code: '2300100196', categ_id: [128, 'Soluciones de Empaques / Empaques para Granos y Polvos Reciclable'], type: 'consu' });
+  assert.equal(packagingKeeps.marginPercent, 11.11);
+  assert.deepEqual([packagingKeeps.commissionKind, packagingKeeps.commissionRate, packagingKeeps.commission, packagingKeeps.commissionPaymentMonth], ['packaging', 2, 39505.32, '2026-10']);
+  assert.deepEqual(lineCommissionRule('general', 100000, 10000), { kind: 'low_margin', rate: 0.5 });
+  assert.deepEqual(lineCommissionRule('general', -100000, -9990), { kind: 'very_low_margin', rate: 0 });
+  assert.deepEqual(lineCommissionRule('generic_toner', 100000, 9990), { kind: 'very_low_margin', rate: 0 });
+  assert.deepEqual(lineCommissionRule('packaging', 100000, 10000), { kind: 'packaging', rate: 2 });
+  assert.deepEqual(lineCommissionRule('packaging', 0, null), { kind: 'packaging', rate: 2 });
+  assert.deepEqual(lineCommissionRule('generic_toner', 35000, null), { kind: 'generic_toner', rate: null });
+  const lines = [general, refund, toner, packaging, packagingKeeps];
+  assert.deepEqual(summarizeRegularCommissions(lines).filter(row => row.lineCount).map(row => [row.kind, row.netSales, row.commission, row.lineCount]), [['very_low_margin', -2984868, 0, 4], ['packaging', 1975266, 39505.32, 1]]);
+  assert.deepEqual(packagingPaymentSchedule(lines, { from: '2026-09-01', to: '2026-11-30' }).map(row => [row.advisorName, row.invoiceMonth, row.netSales, row.commission]), [['VANESA PATIÑO GALVIS', '2026-09', 1975266, 39505.32]]);
 });
 
 test('redondeo monetario: centavos simétricos, medios centavos y ausencia de cero negativo', () => {

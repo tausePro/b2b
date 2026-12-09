@@ -4,7 +4,7 @@ import type { AuthorizedApiContext } from '@/lib/auth/apiRouteGuards';
 import { userHasAnyRole } from '@/lib/auth/roles';
 import { FinancialDataError, getFinancialReport } from '@/lib/gerencia/finanzas.server';
 import { getBogotaCalendarDate } from './bonoPlataforma';
-import { nextCommissionMonth, regularCommissionPeriod, summarizeRegularCommissions, type RegularCommissionReport } from './habitual';
+import { nextCommissionMonth, regularCommissionPeriod, summarizeRegularCommissions, type LowMarginCommissionKind, type RegularCommissionReport } from './habitual';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -55,9 +55,9 @@ export async function getRegularCommissionReport(context: AuthorizedApiContext, 
     currency: 'COP', generatedAt: report.generatedAt,
     advisorId: scope.advisorId, canViewTeam: scope.canViewTeam,
     breakdown: report.commissionBreakdown, advisors, payments: report.packagingPayments,
-    // Detalle de "Margen menor al 15 %": productos y facturas, sin exponer costo ni margen.
+    // Detalle de "Margen menor al 10 %" (0 %) y "entre 10 % y 15 %" (0,5 %): productos y facturas, sin exponer costo ni margen.
     lowMarginLines: (report.lowMarginLines ?? []).map(line => ({
-      id: line.id, invoiceName: line.invoiceName, invoiceDate: line.invoiceDate, documentType: line.documentType, advisorName: line.advisorName,
+      id: line.id, commissionKind: line.commissionKind as LowMarginCommissionKind, invoiceName: line.invoiceName, invoiceDate: line.invoiceDate, documentType: line.documentType, advisorName: line.advisorName,
       clientName: line.clientName, sku: line.sku, productName: line.productName.replace(/^\[[^\]]*\]\s*/, ''), quantity: line.quantity, unitName: line.unitName,
       netSales: line.netSales, commission: line.commission,
     })),
