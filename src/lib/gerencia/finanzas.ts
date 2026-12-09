@@ -50,6 +50,8 @@ export interface FinancialLine {
   marginPercent: number | null;
   commissionRate: number | null;
   commissionKind: RegularCommissionKind;
+  /** Categoría de comisión del producto (general, tóner, Empaques), independiente del margen. */
+  categoryKind: CommissionCategoryKind;
   commissionPaymentMonth: string | null;
   commission: number | null;
   channel: FinancialChannel;

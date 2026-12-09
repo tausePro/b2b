@@ -2,7 +2,8 @@ import 'server-only';
 
 import type { AuthorizedApiContext } from '@/lib/auth/apiRouteGuards';
 import { userHasAnyRole } from '@/lib/auth/roles';
-import { FinancialDataError, getFinancialReport } from '@/lib/gerencia/finanzas.server';
+import { FinancialDataError, getFinancialReport, loadFinancialDataset } from '@/lib/gerencia/finanzas.server';
+import { summarizeAdminCommission } from './administrador';
 import { getBogotaCalendarDate } from './bonoPlataforma';
 import { nextCommissionMonth, regularCommissionPeriod, summarizeRegularCommissions, type LowMarginCommissionKind, type RegularCommissionReport } from './habitual';
 
@@ -49,6 +50,10 @@ export async function getRegularCommissionReport(context: AuthorizedApiContext, 
   if (!advisors.length && report.selectedAdvisor) {
     advisors.push({ ...report.selectedAdvisor, breakdown: summarizeRegularCommissions([]) });
   }
+  // Comisión de administrador: toda la venta de la compañía del mes (mismo dataset en caché de la consulta de equipo).
+  const administrator = scope.canViewTeam && scope.advisorId === null
+    ? summarizeAdminCommission((await loadFinancialDataset(context.admin, range)).lines.filter(line => line.invoiceDate >= range.from && line.invoiceDate <= range.to))
+    : null;
   return {
     period, paymentPeriod: nextCommissionMonth(range.from), range,
     completeMonth: period < today.slice(0, 7),
@@ -61,5 +66,6 @@ export async function getRegularCommissionReport(context: AuthorizedApiContext, 
       clientName: line.clientName, sku: line.sku, productName: line.productName.replace(/^\[[^\]]*\]\s*/, ''), quantity: line.quantity, unitName: line.unitName,
       netSales: line.netSales, commission: line.commission,
     })),
+    administrator,
   };
 }

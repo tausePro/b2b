@@ -475,8 +475,9 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       assert.ok(result.advisors.length > 0 && result.advisors.every(advisor => advisor.id === 44));
       assert.ok(result.payments.every(payment => payment.advisorId === 44 && payment.paymentMonth === '2026-10'));
       assert.deepEqual(Object.keys(result).sort(), [
-        'advisorId', 'advisors', 'breakdown', 'canViewTeam', 'completeMonth', 'currency', 'generatedAt', 'lowMarginLines', 'paymentPeriod', 'payments', 'period', 'range',
+        'administrator', 'advisorId', 'advisors', 'breakdown', 'canViewTeam', 'completeMonth', 'currency', 'generatedAt', 'lowMarginLines', 'paymentPeriod', 'payments', 'period', 'range',
       ]);
+      assert.equal(result.administrator, null);
       const real = await loadFinancialDataset(admin, result.range, false, { advisorId: 44 });
       const rows = real.lines.filter(line => line.invoiceDate >= result.range.from && line.invoiceDate <= result.range.to);
       assertCommissionBreakdown(result.breakdown, rows);
@@ -494,6 +495,21 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
         canViewTeam: true, advisorId: vanesa.data.id, odooUserId: 44,
       });
       assert.deepEqual(await resolveRegularCommissionScope(managerContext, null), { canViewTeam: true, advisorId: null, odooUserId: undefined });
+      // Comisión de administrador de septiembre: toda la venta del mes sin Empaques (categorías calculadas aparte desde Odoo).
+      const team = await getRegularCommissionReport(managerContext, '2026-09', null);
+      assert.ok(team.administrator);
+      const teamLines = (await loadFinancialDataset(admin, team.range, false)).lines.filter(line => line.invoiceDate >= team.range.from && line.invoiceDate <= team.range.to);
+      const total = (values: number[]) => roundCurrency(values.reduce((sum, value) => sum + value, 0));
+      const isPackaging = (line: FinancialLine) => line.categoryId !== null && independent.packagingIds.has(line.categoryId);
+      const margin = (line: FinancialLine) => line.profit === null || line.netSales === 0 ? null : roundCurrency(line.profit / line.netSales * 100);
+      const base = teamLines.filter(line => !isPackaging(line) && line.categoryId !== null);
+      const full = total(base.filter(line => line.netSales === 0 || (margin(line) ?? -1) >= 15).map(line => line.netSales));
+      const half = total(base.filter(line => { const value = margin(line); return value !== null && value >= 10 && value < 15; }).map(line => line.netSales));
+      assert.equal(team.administrator.packagingSales, total(teamLines.filter(isPackaging).map(line => line.netSales)));
+      assert.equal(roundCurrency(team.administrator.netSales + team.administrator.packagingSales), total(teamLines.map(line => line.netSales)));
+      assert.equal(team.administrator.tiers.find(row => row.tier === 'full')!.netSales, full);
+      assert.equal(team.administrator.knownCommission, roundCurrency(roundCurrency(full * 0.01 / 100) + roundCurrency(half * 0.005 / 100)));
+      t.diagnostic(JSON.stringify({ septiembreAdministrador: { base: team.administrator.netSales, empaques: team.administrator.packagingSales, comision: team.administrator.commission } }));
     });
 
     await t.test('costos ausentes o negativos impiden margen validado; costo cero cuenta como en Odoo y se señala; costos actuales solo en muestra', async (subtest) => {

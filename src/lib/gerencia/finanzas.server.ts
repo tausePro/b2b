@@ -167,7 +167,7 @@ export function normalizeFinancialLine(invoice: Row, line: Row, product: Row | u
     unitCost: purchasePrice !== null && conversion !== null && Number.isFinite(conversion) && conversion > 0
       ? roundCurrency(purchasePrice * conversion) : null,
     cost, profit, marginPercent: financialMargin(profit, netSales),
-    commissionRate, commissionKind, commissionPaymentMonth: commissionKind === 'packaging' ? nextCommissionMonth(String(invoice.invoice_date)) : null,
+    commissionRate, commissionKind, categoryKind, commissionPaymentMonth: commissionKind === 'packaging' ? nextCommissionMonth(String(invoice.invoice_date)) : null,
     commission: advisorId === null ? null : calculateRegularCommission(netSales, commissionRate),
     channel: portalCount ? portalCount === saleLineIds.length ? 'portal' : 'mixed' : 'other', issues,
   };
@@ -326,7 +326,7 @@ async function fetchDataset(admin: SupabaseClient, session: OdooSession, range: 
             line.issues = line.issues.filter(issue => issue !== ZERO_RECORDED_COST_ISSUE);
             line.issues.push('Los costos de las líneas no concilian con la cabecera de factura.');
             if (line.commissionKind !== 'unknown') {
-              const rule = lineCommissionRule(regularCommissionKind(line.categoryId, genericCategoryIds, packagingCategoryIds), line.netSales, null);
+              const rule = lineCommissionRule(line.categoryKind, line.netSales, null);
               line.commissionKind = rule.kind;
               line.commissionRate = rule.rate;
               line.commissionPaymentMonth = rule.kind === 'packaging' ? nextCommissionMonth(line.invoiceDate) : null;

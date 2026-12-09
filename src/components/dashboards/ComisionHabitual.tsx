@@ -5,6 +5,7 @@ import { BadgeDollarSign, CalendarDays, Loader2, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext';
 import KpiCard from '@/components/ui/KpiCard';
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
+import type { AdminCommissionSummary } from '@/lib/comisiones/administrador';
 import {
   REGULAR_COMMISSION_LABELS, regularCommissionPeriod,
   type LowMarginCommissionKind, type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionLowMarginLine, type RegularCommissionReport,
@@ -126,6 +127,58 @@ export function LowMarginLines({ kind, lines, showAdvisor }: { kind: LowMarginCo
   );
 }
 
+const adminRateFormatter = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
+
+/** Comisión de administrador: porcentaje de toda la venta de la compañía sin Empaques, con las condiciones de margen de las asesoras. */
+export function AdminCommission({ summary, period, completeMonth }: { summary: AdminCommissionSummary; period: string; completeMonth: boolean }) {
+  const lines = summary.tiers.reduce((sum, row) => sum + row.lineCount, 0);
+  return (
+    <section aria-labelledby="comision-administrador" className="overflow-hidden rounded-xl border border-border bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4">
+        <div className="max-w-2xl">
+          <h3 id="comision-administrador" className="font-semibold">Comisión de administrador · {adminRateFormatter.format(summary.rate)}% de las ventas</h3>
+          <p className="mt-1 text-xs text-muted">Toda la venta neta sin IVA de {commissionMonthLabel(period)}, menos notas crédito y sin Empaques, que es una unidad de negocio aparte y no comisiona. Igual que en las asesoras: margen menor al 10% no paga y entre 10% y 15% paga la mitad.</p>
+        </div>
+        <div className="text-right">
+          <p className="text-2xl font-semibold tabular-nums"><Amount value={summary.commission} known={summary.knownCommission} /></p>
+          <p className="text-xs text-muted">{completeMonth ? 'Mes terminado · cálculo para revisión' : 'Mes en curso: importe provisional'}</p>
+        </div>
+      </div>
+      <div className="mt-3 overflow-x-auto" role="region" aria-label="Comisión de administrador por tramo de margen" tabIndex={0}>
+        <table className="w-full text-sm">
+          <caption className="sr-only">Base neta sin IVA y comisión de administrador por tramo de margen, con Empaques excluido.</caption>
+          <thead><tr className="border-b border-border bg-background-light/50"><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Tramo de margen</th><th scope="col" className={heading}>Tasa</th><th scope="col" className={heading}>Base neta sin IVA</th><th scope="col" className={heading}>Líneas</th><th scope="col" className={heading}>Comisión</th></tr></thead>
+          <tbody>
+            {summary.tiers.map(row => (
+              <tr key={row.tier} className="border-b border-border/50">
+                <th scope="row" className="px-4 py-3 text-left align-top font-medium">{row.label}</th>
+                <td className={cell}>{row.rate === null ? 'Pendiente' : `${adminRateFormatter.format(row.rate)}%`}</td>
+                <td className={cell}><Amount value={row.netSales} /></td>
+                <td className={cell}>{row.lineCount}</td>
+                <td className={cell}><Amount value={row.commission} /></td>
+              </tr>
+            ))}
+            <tr className="border-b border-border/50 font-semibold">
+              <th scope="row" className="px-4 py-3 text-left">Total sin Empaques</th>
+              <td className={cell}>{adminRateFormatter.format(summary.rate)}%</td>
+              <td className={cell}><Amount value={summary.netSales} /></td>
+              <td className={cell}>{lines}</td>
+              <td className={cell}><Amount value={summary.commission} known={summary.knownCommission} /></td>
+            </tr>
+            <tr>
+              <th scope="row" className="px-4 py-3 text-left font-medium text-muted">Empaques · excluido</th>
+              <td className={cell}>0%</td>
+              <td className={cell}><Amount value={summary.packagingSales} /></td>
+              <td className={cell}>—</td>
+              <td className={cell}>—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export default function ComisionHabitual({ period, advisorId, refresh }: { period: string; advisorId: string; refresh: number }) {
   const { user } = useAuth();
   const [retry, setRetry] = useState(0);
@@ -188,6 +241,7 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
               return <tr key={advisor.id ?? 'none'} className="border-b border-border/50"><th scope="row" className="px-4 py-3 text-left align-top font-medium">{advisor.name}</th><td className={cell}><Amount value={pack.netSales} /></td><td className={cell}><Amount value={pack.commission} known={pack.knownCommission} /></td><td className={cell}>{low ? <><Amount value={low.commission} known={low.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(low.netSales)}</span></> : 'No disponible'}</td><td className={cell}>{veryLow ? <><Amount value={veryLow.commission} known={veryLow.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(veryLow.netSales)}</span></> : 'No disponible'}</td><td className={cell}><Amount value={otherMissing ? null : otherKnown} known={otherKnown} /></td><td className={cell}><Amount value={otherMissing || pack.commission === null || low?.commission === null || veryLow?.commission === null ? null : totalKnown} known={totalKnown} /></td></tr>;
             })}</tbody></table>
         </div>}
+        {data.administrator && <AdminCommission summary={data.administrator} period={data.period} completeMonth={data.completeMonth} />}
         <PackagingPayments payments={data.payments} />
         <p className="text-xs text-muted">Consultado: {timestampFormatter.format(new Date(data.generatedAt))} (Bogotá). Este bloque calcula la comisión comercial; las acciones de cerrar o marcar pagado pertenecen al bono plataforma de abajo.</p>
       </>}
