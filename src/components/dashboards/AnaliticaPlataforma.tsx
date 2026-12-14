@@ -1,284 +1,164 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { createClient } from '@/lib/supabase/client';
-import { formatCOP } from '@/lib/utils';
+import { useEffect, useState } from 'react';
+import { Building2, Loader2, Percent, ReceiptText, ShoppingBag } from 'lucide-react';
 import KpiCard from '@/components/ui/KpiCard';
-import {
-  DollarSign,
-  ShoppingBag,
-  TrendingUp,
-  Building2,
-  Loader2,
-  BarChart3,
-} from 'lucide-react';
+import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
+import { formatMoney, formatMoneyShort } from '@/lib/gerencia/formato';
+import { PERIOD_PRESETS, presetRange, type PeriodPreset } from '@/lib/gerencia/periodos';
+import type { PlatformAnalytics } from '@/lib/plataforma/analitica';
+import { cn } from '@/lib/utils';
 
-interface TopEmpresa {
-  id: string;
-  nombre: string;
-  pedidos_count: number;
-  valor_total: number;
-}
+const card = 'rounded-2xl border border-border bg-white p-5';
+const dateLabel = (date: string) => new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
+const monthLabel = (month: string) => {
+  const label = new Intl.DateTimeFormat('es-CO', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${month}-01T12:00:00Z`));
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
+const change = (current: number, previous: number) => (previous > 0 ? Math.round((current - previous) / previous * 1000) / 10 : null);
+const trend = (value: number | null, label = 'vs período anterior') => (value === null ? undefined : { value: `${value > 0 ? '+' : ''}${value.toLocaleString('es-CO')} % ${label}`, positive: value >= 0 });
+const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
 
-interface MesData {
-  mes: string;
-  label: string;
-  pedidos: number;
-  valor: number;
-}
-
+/** Analítica · Plataforma B2B: pedidos aprobados en el portal y lo que de ellos se facturó en Odoo, con su peso en la venta total. */
 export default function AnaliticaPlataforma() {
-  const [supabase] = useState(() => createClient());
-  const [loading, setLoading] = useState(true);
-  const [ventasMes, setVentasMes] = useState(0);
-  const [pedidosMes, setPedidosMes] = useState(0);
-  const [ventasMesAnterior, setVentasMesAnterior] = useState(0);
-  const [pedidosMesAnterior, setPedidosMesAnterior] = useState(0);
-  const [topEmpresas, setTopEmpresas] = useState<TopEmpresa[]>([]);
-  const [ventasPorMes, setVentasPorMes] = useState<MesData[]>([]);
+  const [today] = useState(() => getBogotaCalendarDate());
+  const [preset, setPreset] = useState<PeriodPreset>('mes');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [applied, setApplied] = useState(() => presetRange('mes', getBogotaCalendarDate()));
+  const [state, setState] = useState<{ key: string; data: PlatformAnalytics | null; error: string | null } | null>(null);
+  const key = `${applied.from}:${applied.to}`;
 
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
+    const controller = new AbortController();
+    fetch(`/api/gerencia/plataforma?${new URLSearchParams({ desde: applied.from, hasta: applied.to })}`, { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.error ?? 'No se pudo consultar la plataforma.');
+        setState({ key, data, error: null });
+      })
+      .catch((error) => { if (!controller.signal.aborted) setState({ key, data: null, error: error instanceof Error ? error.message : 'No se pudo consultar la plataforma.' }); });
+    return () => controller.abort();
+  }, [key, applied.from, applied.to]);
 
-      const now = new Date();
-      const inicioMes = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01T00:00:00`;
-
-      // Mes anterior
-      const mesAntDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const inicioMesAnt = `${mesAntDate.getFullYear()}-${String(mesAntDate.getMonth() + 1).padStart(2, '0')}-01T00:00:00`;
-      const finMesAnt = inicioMes;
-
-      const [pedidosMesRes, pedidosMesAntRes, empresasRes] = await Promise.allSettled([
-        supabase.from('pedidos').select('valor_total_cop, empresa_id').gte('fecha_creacion', inicioMes),
-        supabase.from('pedidos').select('valor_total_cop').gte('fecha_creacion', inicioMesAnt).lt('fecha_creacion', finMesAnt),
-        supabase.from('empresas').select('id, nombre').eq('activa', true),
-      ]);
-
-      // Pedidos mes actual
-      let pedidosMesData: { valor_total_cop: number | null; empresa_id: string }[] = [];
-      if (pedidosMesRes.status === 'fulfilled' && pedidosMesRes.value.data) {
-        pedidosMesData = pedidosMesRes.value.data as { valor_total_cop: number | null; empresa_id: string }[];
-        const total = pedidosMesData.reduce((s, p) => s + (p.valor_total_cop || 0), 0);
-        setVentasMes(total);
-        setPedidosMes(pedidosMesData.length);
-      }
-
-      // Pedidos mes anterior (para tendencia)
-      if (pedidosMesAntRes.status === 'fulfilled' && pedidosMesAntRes.value.data) {
-        const dataAnt = pedidosMesAntRes.value.data as { valor_total_cop: number | null }[];
-        setVentasMesAnterior(dataAnt.reduce((s, p) => s + (p.valor_total_cop || 0), 0));
-        setPedidosMesAnterior(dataAnt.length);
-      }
-
-      // Top empresas por volumen del mes
-      if (empresasRes.status === 'fulfilled' && empresasRes.value.data) {
-        const empresas = empresasRes.value.data;
-        // Agrupar pedidos del mes por empresa
-        const ventasPorEmpresa: Record<string, number> = {};
-        const pedidosPorEmpresa: Record<string, number> = {};
-        for (const p of pedidosMesData) {
-          ventasPorEmpresa[p.empresa_id] = (ventasPorEmpresa[p.empresa_id] || 0) + (p.valor_total_cop || 0);
-          pedidosPorEmpresa[p.empresa_id] = (pedidosPorEmpresa[p.empresa_id] || 0) + 1;
-        }
-
-        const topEmp: TopEmpresa[] = empresas
-          .map((emp) => ({
-            id: emp.id,
-            nombre: emp.nombre,
-            pedidos_count: pedidosPorEmpresa[emp.id] || 0,
-            valor_total: ventasPorEmpresa[emp.id] || 0,
-          }))
-          .filter((e) => e.valor_total > 0)
-          .sort((a, b) => b.valor_total - a.valor_total)
-          .slice(0, 5);
-
-        setTopEmpresas(topEmp);
-      }
-
-      // Evolución últimos 6 meses
-      const mesesData: MesData[] = [];
-      for (let i = 5; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const ini = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01T00:00:00`;
-        const dFin = new Date(d.getFullYear(), d.getMonth() + 1, 1);
-        const fin = `${dFin.getFullYear()}-${String(dFin.getMonth() + 1).padStart(2, '0')}-01T00:00:00`;
-        const label = d.toLocaleString('es-CO', { month: 'short', year: '2-digit' });
-
-        const { data: pedidosMesI } = await supabase
-          .from('pedidos')
-          .select('valor_total_cop')
-          .gte('fecha_creacion', ini)
-          .lt('fecha_creacion', fin);
-
-        const pedidos = pedidosMesI ?? [];
-        mesesData.push({
-          mes: ini,
-          label: label.charAt(0).toUpperCase() + label.slice(1),
-          pedidos: pedidos.length,
-          valor: pedidos.reduce((s: number, p: { valor_total_cop: number | null }) => s + (p.valor_total_cop || 0), 0),
-        });
-      }
-      setVentasPorMes(mesesData);
-
-      setLoading(false);
-    };
-
-    fetchData();
-  }, []);
-
-  const ticketPromedio = pedidosMes > 0 ? Math.round(ventasMes / pedidosMes) : 0;
-
-  // Tendencias
-  const trendVentas = ventasMesAnterior > 0
-    ? ((ventasMes - ventasMesAnterior) / ventasMesAnterior) * 100
-    : 0;
-  const trendPedidos = pedidosMesAnterior > 0
-    ? ((pedidosMes - pedidosMesAnterior) / pedidosMesAnterior) * 100
-    : 0;
-
-  // Max valor para barras de evolución
-  const maxValorMes = Math.max(...ventasPorMes.map((m) => m.valor), 1);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
+  const current = state?.key === key ? state : null;
+  const data = current?.data;
+  const maxMonth = Math.max(1, ...(data?.monthly ?? []).flatMap((month) => [month.ordersValue, month.portalInvoiced]));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">Plataforma B2B · pedidos hechos en el portal</h2>
-        <p className="text-muted text-sm mt-1">Fuente: plataforma (pedidos aprobados en el portal). No son ventas facturadas en Odoo; esas están en la pestaña de asesoras y en el Resumen ejecutivo.</p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard
-          title="Pedidos por la plataforma (valor)"
-          value={formatCOP(ventasMes)}
-          icon={<DollarSign className="w-5 h-5" />}
-          trend={ventasMesAnterior > 0 ? {
-            value: `${trendVentas >= 0 ? '+' : ''}${trendVentas.toFixed(0)}% vs mes anterior`,
-            positive: trendVentas >= 0,
-          } : undefined}
-        />
-        <KpiCard
-          title="Pedidos por la plataforma"
-          value={String(pedidosMes)}
-          icon={<ShoppingBag className="w-5 h-5" />}
-          trend={pedidosMesAnterior > 0 ? {
-            value: `${trendPedidos >= 0 ? '+' : ''}${trendPedidos.toFixed(0)}%`,
-            positive: trendPedidos >= 0,
-          } : undefined}
-        />
-        <KpiCard
-          title="Ticket Promedio"
-          value={formatCOP(ticketPromedio)}
-          icon={<TrendingUp className="w-5 h-5" />}
-        />
-        <KpiCard
-          title="Empresas con Pedidos"
-          value={String(topEmpresas.length)}
-          subtitle="Este mes"
-          icon={<Building2 className="w-5 h-5" />}
-        />
-      </div>
-
-      {/* Evolución de ventas - barras simples */}
-      <div className="bg-white rounded-xl border border-border p-5">
-        <h2 className="font-semibold text-foreground mb-4">Evolución de pedidos por la plataforma — últimos 6 meses</h2>
-        {ventasPorMes.length === 0 ? (
-          <p className="text-sm text-muted text-center py-8">Sin datos suficientes.</p>
-        ) : (
-          <div className="flex items-end gap-3 h-48">
-            {ventasPorMes.map((m) => {
-              const pct = maxValorMes > 0 ? (m.valor / maxValorMes) * 100 : 0;
-              return (
-                <div key={m.mes} className="flex-1 flex flex-col items-center gap-1">
-                  <span className="text-xs font-semibold text-foreground">
-                    {formatCOP(m.valor)}
-                  </span>
-                  <div className="w-full flex items-end" style={{ height: '140px' }}>
-                    <div
-                      className="w-full bg-primary/80 rounded-t-md transition-all"
-                      style={{ height: `${Math.max(pct, 2)}%` }}
-                    />
-                  </div>
-                  <span className="text-xs text-muted">{m.label}</span>
-                  <span className="text-xs text-muted">{m.pedidos} ped.</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Top Clientes */}
-        <div className="bg-white rounded-xl border border-border p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-foreground">Empresas con más pedidos por la plataforma</h2>
-            <div className="flex items-center gap-1 text-xs text-muted">
-              <BarChart3 className="w-3.5 h-3.5" />
-              Mes actual
-            </div>
-          </div>
-          {topEmpresas.length === 0 ? (
-            <p className="text-sm text-muted text-center py-6">Sin pedidos este mes.</p>
-          ) : (
-            <div className="space-y-3">
-              {topEmpresas.map((emp, i) => (
-                <div key={emp.id} className="flex items-center gap-3 py-2">
-                  <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
-                    {i + 1}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{emp.nombre}</p>
-                    <p className="text-xs text-muted">{emp.pedidos_count} pedidos</p>
-                  </div>
-                  <span className="text-sm font-semibold">{formatCOP(emp.valor_total)}</span>
-                </div>
-              ))}
-            </div>
-          )}
+    <section aria-labelledby="analitica-plataforma" className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="analitica-plataforma" className="text-lg font-semibold">Plataforma B2B</h2>
+          <p className="text-sm text-muted">Pedidos aprobados en el portal y su facturación en Odoo{data ? ` del ${dateLabel(data.range.from)} al ${dateLabel(data.range.to)}` : ''}.</p>
         </div>
+        <div role="group" aria-label="Período" className="flex flex-wrap rounded-xl border border-border bg-white p-1">
+          {PERIOD_PRESETS.map((option) => (
+            <button key={option.value} type="button" aria-pressed={preset === option.value}
+              onClick={() => { setPreset(option.value); if (option.value !== 'personalizado') setApplied(presetRange(option.value, today)); }}
+              className={cn('min-h-9 rounded-lg px-3 text-sm font-medium', preset === option.value ? 'bg-foreground text-white' : 'text-muted hover:text-foreground')}>
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {preset === 'personalizado' && (
+        <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-white p-4" onSubmit={(event) => { event.preventDefault(); if (custom.from && custom.to && custom.from <= custom.to) setApplied({ ...custom }); }}>
+          <label className="text-sm font-medium">Desde<input type="date" required value={custom.from} max={custom.to || today} onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))} className="mt-1 block min-h-11 rounded-xl border border-border px-3 text-sm" /></label>
+          <label className="text-sm font-medium">Hasta<input type="date" required value={custom.to} min={custom.from || undefined} max={today} onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))} className="mt-1 block min-h-11 rounded-xl border border-border px-3 text-sm" /></label>
+          <button type="submit" className="inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-semibold text-white">Ver período</button>
+          <p className="w-full text-xs text-muted">Hasta 366 días.</p>
+        </form>
+      )}
 
-        {/* Resumen por Mes */}
-        <div className="bg-white rounded-xl border border-border p-5">
-          <h2 className="font-semibold text-foreground mb-4">Detalle por Mes</h2>
-          {ventasPorMes.length === 0 ? (
-            <p className="text-sm text-muted text-center py-6">Sin datos.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2 font-medium text-muted">Mes</th>
-                    <th className="text-right py-2 font-medium text-muted">Pedidos</th>
-                    <th className="text-right py-2 font-medium text-muted">Valor</th>
-                    <th className="text-right py-2 font-medium text-muted">Ticket Prom.</th>
+      {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Consultando la plataforma y Odoo…</p>}
+      {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
+      {data && <>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard title="Facturado en Odoo desde la plataforma" value={formatMoney(data.invoiced.portal)} subtitle="Facturas de pedidos del portal, sin IVA y menos notas crédito" trend={trend(change(data.invoiced.portal, data.invoiced.previousPortal))} icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />} />
+          <KpiCard title="Participación en las ventas" value={percent(data.invoiced.sharePercent)} subtitle={`De ${formatMoneyShort(data.invoiced.total)} facturados en Odoo · período anterior ${percent(data.invoiced.previousSharePercent)}`} icon={<Percent className="h-5 w-5" aria-hidden="true" />} />
+          <KpiCard title="Pedidos aprobados en el portal" value={String(data.orders.count)} subtitle={`${formatMoney(data.orders.value)} en pedidos${data.orders.averageTicket !== null ? ` · ticket ${formatMoneyShort(data.orders.averageTicket)}` : ''}`} trend={trend(change(data.orders.count, data.orders.previous.count))} icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />} />
+          <KpiCard title="Empresas que pidieron" value={String(data.orders.companies)} subtitle={`Período anterior: ${data.orders.previous.companies}`} icon={<Building2 className="h-5 w-5" aria-hidden="true" />} />
+        </div>
+        <p className="text-xs text-muted">Fuentes: pedidos aprobados en la plataforma (por fecha de creación) y facturas publicadas en Odoo vinculadas a esos pedidos (por fecha de factura). Un pedido se factura después de aprobarse, así que ambas cifras no tienen por qué coincidir en el mismo período.</p>
+        {data.warnings.map((warning) => <p key={warning} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
+
+        <figure className={card}>
+          <figcaption className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold">Evolución · últimos 6 meses</span>
+            <span className="flex gap-4 text-xs text-muted">
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary/40" aria-hidden="true" />Pedidos en el portal</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#5c7004]" aria-hidden="true" />Facturado en Odoo</span>
+            </span>
+          </figcaption>
+          <div className="mt-4 flex h-44 items-end gap-3" aria-hidden="true">
+            {data.monthly.map((month) => (
+              <div key={month.month} className="flex flex-1 flex-col items-center gap-1">
+                <span className="text-xs font-semibold">{percent(month.sharePercent)}</span>
+                <div className="flex h-32 w-full items-end justify-center gap-1">
+                  <span className="w-1/2 max-w-6 rounded-t bg-primary/40" style={{ height: `${Math.max(2, month.ordersValue / maxMonth * 100)}%` }} />
+                  <span className="w-1/2 max-w-6 rounded-t bg-[#5c7004]" style={{ height: `${Math.max(2, month.portalInvoiced / maxMonth * 100)}%` }} />
+                </div>
+                <span className="text-xs text-muted">{monthLabel(month.month)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 overflow-x-auto" role="region" aria-label="Detalle mensual de la plataforma" tabIndex={0}>
+            <table className="w-full min-w-[40rem] text-sm">
+              <caption className="sr-only">Pedidos aprobados en el portal, facturado en Odoo desde la plataforma, ventas totales y participación por mes.</caption>
+              <thead className="text-left text-xs text-muted"><tr>
+                <th scope="col" className="py-2 pr-3 font-medium">Mes</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Pedidos</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Valor pedidos</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Facturado desde la plataforma</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">Ventas totales Odoo</th>
+                <th scope="col" className="py-2 pl-3 text-right font-medium">Participación</th>
+              </tr></thead>
+              <tbody>
+                {data.monthly.map((month) => (
+                  <tr key={month.month} className="border-t border-border">
+                    <th scope="row" className="py-2 pr-3 text-left font-medium">{monthLabel(month.month)}</th>
+                    <td className="px-3 py-2 text-right tabular-nums">{month.orders}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatMoneyShort(month.ordersValue)}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatMoneyShort(month.portalInvoiced)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatMoneyShort(month.totalSales)}</td>
+                    <td className="py-2 pl-3 text-right tabular-nums">{percent(month.sharePercent)}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {ventasPorMes.map((m) => (
-                    <tr key={m.mes} className="border-b border-border/50">
-                      <td className="py-2 font-medium text-foreground">{m.label}</td>
-                      <td className="py-2 text-right">{m.pedidos}</td>
-                      <td className="py-2 text-right font-semibold">{formatCOP(m.valor)}</td>
-                      <td className="py-2 text-right text-muted">
-                        {m.pedidos > 0 ? formatCOP(Math.round(m.valor / m.pedidos)) : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.monthly.at(-1)?.month === today.slice(0, 7) && <p className="mt-2 text-xs text-muted">El mes en curso va hasta {dateLabel(data.range.to <= today ? data.range.to : today)}.</p>}
+        </figure>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <section aria-labelledby="plataforma-empresas" className={card}>
+            <h3 id="plataforma-empresas" className="font-semibold">Empresas con más pedidos en el portal</h3>
+            <ol className="mt-3 space-y-2">
+              {data.orders.topCompanies.map((company, index) => (
+                <li key={company.id} className="flex items-center gap-3 text-sm">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-[#5c7004]">{index + 1}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{company.name}</span><span className="text-xs text-muted">{company.count} {company.count === 1 ? 'pedido' : 'pedidos'}</span></span>
+                  <span className="font-semibold tabular-nums">{formatMoneyShort(company.value)}</span>
+                </li>
+              ))}
+              {data.orders.topCompanies.length === 0 && <li className="text-sm text-muted">Sin pedidos aprobados en el período.</li>}
+            </ol>
+          </section>
+          <section aria-labelledby="plataforma-clientes" className={card}>
+            <h3 id="plataforma-clientes" className="font-semibold">Clientes con más facturado desde la plataforma</h3>
+            <ol className="mt-3 space-y-2">
+              {data.invoiced.topClients.map((client, index) => (
+                <li key={client.partnerId ?? client.name} className="flex items-center gap-3 text-sm">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-[#5c7004]">{index + 1}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{client.name}</span>
+                  <span className={cn('font-semibold tabular-nums', client.net < 0 && 'text-red-700')}>{formatMoneyShort(client.net)}</span>
+                </li>
+              ))}
+              {data.invoiced.topClients.length === 0 && <li className="text-sm text-muted">Sin facturas de pedidos del portal en el período.</li>}
+            </ol>
+          </section>
         </div>
-      </div>
-    </div>
+      </>}
+    </section>
   );
 }

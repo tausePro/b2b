@@ -6,26 +6,14 @@ import { ArrowDown, ArrowUp, Loader2 } from 'lucide-react';
 import type { AdvisorPerformanceReport, AdvisorPerformanceRow } from '@/lib/gerencia/rendimientoAsesoras.server';
 import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
 import { formatMoney, formatMoneyShort } from '@/lib/gerencia/formato';
-import { lastDayOfMonth, shiftMonth } from '@/lib/gerencia/resumen';
+import { PERIOD_PRESETS as PRESETS, presetRange, type PeriodPreset as Preset } from '@/lib/gerencia/periodos';
 import { cn } from '@/lib/utils';
 
-type Preset = 'mes' | 'mes_anterior' | 'anio' | 'personalizado';
 type SortKey = 'name' | 'sales' | 'changeVsPrevious' | 'changeVsPreviousYear' | 'goalProgress' | 'profit' | 'marginPercent' | 'invoiceCount' | 'clientCount' | 'averageInvoice' | 'lowMarginSales' | 'portalOrders' | 'leads';
 
-const PRESETS: { value: Preset; label: string }[] = [
-  { value: 'mes', label: 'Mes en curso' }, { value: 'mes_anterior', label: 'Mes anterior' }, { value: 'anio', label: 'Año a la fecha' }, { value: 'personalizado', label: 'Personalizado' },
-];
 const card = 'rounded-2xl border border-border bg-white';
 const pct = (value: number | null) => (value === null ? '—' : `${value > 0 ? '+' : ''}${value.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
 const dateLabel = (date: string) => new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
-
-function presetRange(preset: Exclude<Preset, 'personalizado'>, today: string) {
-  const month = today.slice(0, 7);
-  if (preset === 'mes') return { from: `${month}-01`, to: today };
-  if (preset === 'anio') return { from: `${today.slice(0, 4)}-01-01`, to: today };
-  const previous = shiftMonth(month, -1);
-  return { from: `${previous}-01`, to: lastDayOfMonth(previous) };
-}
 
 const sortValue = (row: AdvisorPerformanceRow, key: SortKey): number | string => {
   if (key === 'name') return row.name;
