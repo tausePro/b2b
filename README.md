@@ -140,6 +140,13 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 - "Productos por cliente" (`/dashboard/productos-cliente`) también para asesoras, limitado a sus clientes asignados en Odoo (`res.partner.user_id` = su `odoo_user_id`; el buscador filtra y el detalle responde 403 si el cliente no es suyo; sin vendedor vinculado responde 409). Dirección y Super Admin ven todos.
 - Por producto: último precio unitario facturado (sin IVA, con descuento) con su fecha, y promedio ponderado del período (valor facturado / cantidad, sin notas crédito), con marca si el último subió o bajó más de 0,5 %. El Excel incluye ambos de referencia. Solo precio de venta: sin costo ni margen.
 
+## Analítica · Plataforma B2B con facturación en Odoo (v2.14.66)
+
+- Misma selección de período que Rendimiento de asesoras (mes en curso, mes anterior, año a la fecha o fechas personalizadas, hasta 366 días), con comparación contra el período anterior equivalente.
+- **Pedidos de la plataforma**: aprobados y no rechazados (mismo criterio de la liquidación), por fecha de creación en Bogotá. Antes contaba todos los pedidos creados, también borradores y rechazados.
+- **Facturado en Odoo desde la plataforma**: líneas de facturas publicadas vinculadas a las órdenes de venta de pedidos del portal, sin IVA y menos notas crédito, y su **participación en la venta total** de Odoo. Se calcula con lecturas agregadas (`read_group`), que en noviembre y diciembre dan lo mismo que el cálculo línea por línea del informe financiero (25.222.890 y 1.451.948; sin líneas mixtas).
+- Evolución de los 6 meses que terminan en el período (pedidos, facturado, ventas totales y participación) y listas de empresas con más pedidos y clientes con más facturado desde la plataforma. API: `GET /api/gerencia/plataforma?desde&hasta` (Dirección y Super Admin).
+
 ## Tablero comercial: detalle por indicador, ventas e informe PDF (v2.14.65)
 
 - Cada número de "Clientes asignados en Odoo" (asignados, compraron este mes, al día, seguimiento, prioritarias, inactivos, sin compras) y "Oportunidades abiertas" abre la lista de esos clientes, con el mismo criterio del número: última compra, ritmo, facturado del mes y de 12 meses, estado, última gestión y enlace a "Productos por cliente". "Alertas sin gestionar" filtra la lista de contacto.
