@@ -13,21 +13,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
-import type { UserRole } from '@/types';
+import { USER_ROLES, type UserRole } from '@/types';
 
 // Roles válidos del sistema. Cualquier rol del enum puede asignarse como
 // extra, pero solo super_admin puede operar este endpoint, así que no
 // limitamos la lista (la responsabilidad de elegir bien es del actor).
-const VALID_ROLES: ReadonlySet<UserRole> = new Set([
-  'super_admin',
-  'comprador',
-  'aprobador',
-  'asesor',
-  'direccion',
-  'editor_contenido',
-  'compras',
-  'cartera',
-]);
+const VALID_ROLES: ReadonlySet<UserRole> = new Set(USER_ROLES);
 
 function getSupabaseAdmin() {
   return createSupabaseClient(

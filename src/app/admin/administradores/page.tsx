@@ -18,8 +18,7 @@ import {
   Building2,
   Sparkles,
 } from 'lucide-react';
-
-type InternalRole = 'super_admin' | 'asesor' | 'direccion' | 'editor_contenido' | 'compras' | 'cartera';
+import type { InternalRole } from '@/types';
 
 interface AdminUser {
   id: string;
@@ -68,7 +67,12 @@ const ASSIGNABLE_EXTRA_ROLES: { value: InternalRole; label: string; description:
   {
     value: 'cartera',
     label: 'Cartera',
-    description: 'Cuentas por cobrar (facturas pendientes, vencidos y detalle por cliente) y pedidos en solo lectura. Sin rentabilidad, comisiones ni leads.',
+    description: 'Cuentas por cobrar: facturas pendientes, vencidos y detalle por cliente. Solo lectura.',
+  },
+  {
+    value: 'cartera_pagos',
+    label: 'Cartera y Pagos',
+    description: 'Cuentas por cobrar y consulta de pagos y retenciones aplicados por factura. No registra pagos ni muestra proveedores, utilidades o comisiones.',
   },
 ];
 
@@ -79,6 +83,7 @@ const ROLE_LABELS: Record<InternalRole, { label: string; color: string; icon: Re
   editor_contenido: { label: 'Editor Contenido', color: 'bg-emerald-100 text-emerald-700', icon: Briefcase },
   compras: { label: 'Compras', color: 'bg-amber-100 text-amber-700', icon: Briefcase },
   cartera: { label: 'Cartera', color: 'bg-sky-100 text-sky-700', icon: Briefcase },
+  cartera_pagos: { label: 'Cartera y Pagos', color: 'bg-sky-100 text-sky-700', icon: Briefcase },
 };
 
 export default function AdministradoresPage() {
@@ -582,6 +587,7 @@ export default function AdministradoresPage() {
                   <option value="editor_contenido">Editor Contenido</option>
                   <option value="compras">Compras</option>
                   <option value="cartera">Cartera</option>
+                  <option value="cartera_pagos">Cartera y Pagos</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
               </div>
@@ -659,6 +665,7 @@ export default function AdministradoresPage() {
                   <option value="editor_contenido">Editor Contenido</option>
                   <option value="compras">Compras</option>
                   <option value="cartera">Cartera</option>
+                  <option value="cartera_pagos">Cartera y Pagos</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
               </div>

@@ -123,6 +123,9 @@ La tasa depende de la categoría de cada línea, también para las ventas de Van
 
 ## Utilidad bruta en Gerencia
 
+- **Unidades de negocio**: Resumen ejecutivo (desplegable para los atajos de período), Analítica de ventas y Rentabilidad separan Imprima sin Empaques y Empaques por línea, incluso en facturas mixtas. La unidad depende de la rama Odoo 132, no del sitio, la asesora ni la comisión. Una categoría desconocida queda sin clasificar. Se conservan las notas crédito con su signo y los costos sin verificar dejan la utilidad pendiente.
+- `GET /api/gerencia/finanzas` admite `unidad=imprima|empaques|pendiente` y `vista=unidades` para consultar solo el desglose. Sin unidad se mantiene el consolidado. Aplicar el filtro tras conciliar las facturas enteras y antes de comparar, agrupar y paginar. Los conteos de clientes y facturas por unidad no necesariamente son aditivos.
+
 La utilidad bruta de ventas equivale al margen firmado de Odoo (`margin_signed`): venta neta sin IVA menos el costo registrado en cada línea de factura o nota crédito.
 
 - Los servicios (productos Odoo de tipo `service`: rentas, mantenimientos, envíos, etc.) sin costo registrado se toman con costo cero por definición de Gerencia y no quedan por revisar.
@@ -162,6 +165,8 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 - APIs: `GET/PUT /api/leads/metas`, `GET /api/leads/clientes-odoo`, y `PUT /api/leads` acepta `cita_at` y `odoo_partner_id`. Sin la migración 058 responden 409 y la pantalla lo avisa. La migración agrega un trigger para que el formulario público no pueda escribir estos campos.
 
 ## Leads: sitio web separado de la prospección (v2.14.54)
+
+- El POST de leads asigna las nuevas solicitudes generales de Imprima a Estefanía Londoño si su perfil de asesora sigue activo. El identificador se resuelve en el servidor, nunca desde el formulario. La asignación queda en el historial y genera el aviso push habitual. No reasigna duplicados, prospección, contactos con asesora específica ni solicitudes de Empaques. Ante una falla de seguimiento se conserva la captura sin asignación. La respuesta pública solo incluye el ID del lead y el enlace de WhatsApp.
 
 - En Leads, el selector "Sitio web / Prospección / Todos" (`filterByOrigin`) define los indicadores, el embudo, el origen y la lista. Dirección ve por defecto el sitio web y la asesora todos sus leads. La prospección (`registro_asesora`) no entra en el plazo de 2 horas (`isLeadOverdue`). "Gestión por asesora" cuenta ambos orígenes.
 - "Nuevo lead" permite registrar el prospecto como Nuevo o Contactado (guarda `contactado_at` y el evento en el historial).
@@ -235,6 +240,13 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 - Los anticipos configurados en esas cuentas se compensan en el saldo neto; la sección "Composición y antigüedad" muestra el saldo por cuenta contable.
 - Antes del 2026-11-04 se sumaban también los saldos de VALU OLIVEROS SAS (+43.342.535 por cobrar y +254.242.053 por pagar). Al 2026-11-04, INVERSIONES IMPRIMA SAS: por cobrar 1.016.602.317,13 (clientes 1.045.569.929,00 menos anticipos de clientes 28.967.611,87) y por pagar 430.241.005,11 (proveedores 417.999.224,21 más otras cuentas por pagar 32.810.724,54 menos anticipos a proveedores 20.568.943,64).
 - Las retenciones, impuestos y obligaciones laborales del PUC (clases 13, 23 y 24) no son cuentas tipo por cobrar o por pagar en Odoo y no se incluyen.
+
+## Cartera y Pagos (migración manual 059)
+
+- Ejecutar `supabase/migrations/059_rol_cartera_pagos.sql` en Supabase antes de asignar el rol principal o extra `cartera_pagos` en Administradores. No crea usuarios ni concede acceso directo a pedidos. El rol `cartera` actual no cambia.
+- En `/dashboard/cartera`, `cartera_pagos` consulta cuentas por cobrar y cruces por factura. Solo Dirección y Super Admin pueden consultar cuentas por pagar. La consulta de cruces también está disponible para estos dos roles.
+- Pegar texto del comprobante o referencias INIM. El navegador extrae hasta 100 referencias distintas y solo envía esos números a `GET /api/gerencia/cartera/pagos?facturas=...`. No se sube el PDF ni se registra un pago. Facturas de cliente publicadas de la compañía activa, en COP; saldo residual y cruces de `account.partial.reconcile` por diario de contrapartida. Cada importe es lo aplicado a esa factura, no el valor total del asiento.
+- Es una consulta del historial, no una conciliación bancaria ni una liquidación fiscal. El saldo cero no prueba confirmación bancaria. Un comprobante puede mostrar importes distintos por factura aunque el total coincida con Odoo. No deducir retenciones ni modificar conciliaciones por una diferencia.
 
 ## Bono Plataforma para asesoras
 

@@ -62,6 +62,13 @@ const SOURCE_DETAILS: Record<string, [string, string | null]> = {
 /** Fuente de los leads que registra una asesora o Dirección desde el portal (prospección propia). */
 export const MANUAL_LEAD_SOURCE = 'registro_asesora';
 
+/** La burbuja de WhatsApp comparte fuente en los dos sitios. Las tarjetas personales ya tienen destino. */
+export function isImprimaWebLead(source: string, hostname: string): boolean {
+  if (hostname.toLowerCase().startsWith('empaques.')) return false;
+  return ['landing', 'whatsapp_bubble', 'contacto_whatsapp', 'contacto_formulario'].includes(source)
+    || /^(landing|catalogo|producto)_/.test(source);
+}
+
 /** Fuente técnica (`empaques_producto_11448`) a un origen legible ("Empaques · Producto"). */
 export function leadSource(fuente: string): { group: string; detail: string | null; label: string } {
   const known = SOURCE_DETAILS[fuente];

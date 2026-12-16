@@ -70,6 +70,10 @@ const ROLE_PATH_PREFIXES: Record<UserRole, string[]> = {
     '/dashboard/cartera',
     '/dashboard/perfil',
   ],
+  cartera_pagos: [
+    '/dashboard/cartera',
+    '/dashboard/perfil',
+  ],
 };
 
 function normalizePath(path: string): string {

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
-
-const INTERNAL_ROLES = new Set(['super_admin', 'asesor', 'direccion', 'editor_contenido', 'compras', 'cartera'] as const);
+import { INTERNAL_ROLES } from '@/types';
 
 function getSupabaseAdmin() {
   return createSupabaseClient(
@@ -59,7 +58,7 @@ export async function PATCH(
       );
     }
 
-    if (!INTERNAL_ROLES.has(target.rol as 'super_admin' | 'asesor' | 'direccion' | 'editor_contenido' | 'compras' | 'cartera')) {
+    if (!INTERNAL_ROLES.includes(target.rol)) {
       return NextResponse.json(
         { error: 'Este endpoint solo gestiona usuarios internos Imprima.' },
         { status: 400 }
@@ -76,7 +75,7 @@ export async function PATCH(
     if (typeof body.apellido === 'string' && body.apellido.trim()) {
       updates.apellido = body.apellido.trim();
     }
-    if (typeof body.rol === 'string' && INTERNAL_ROLES.has(body.rol)) {
+    if (typeof body.rol === 'string' && INTERNAL_ROLES.includes(body.rol)) {
       // No permitir que un super_admin se quite el rol a sí mismo
       if (target.id === actor.id && body.rol !== 'super_admin') {
         return NextResponse.json(

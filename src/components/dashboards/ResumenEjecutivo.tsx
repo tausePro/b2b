@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import PedidosPorFacturar from '@/components/dashboards/PedidosPorFacturar';
 import ResumenPeriodo from '@/components/dashboards/ResumenPeriodo';
+import { DesgloseEjecutivo } from '@/components/dashboards/UnidadesNegocio';
+import { presetRange } from '@/lib/gerencia/periodos';
 import { buildPeriodKpis, percentChange, type ExecutiveSummary, type KpiPeriod, type PeriodKpi } from '@/lib/gerencia/resumen';
 import type { OpenBalanceReport } from '@/lib/gerencia/cartera';
 import {
@@ -210,6 +212,7 @@ export default function ResumenEjecutivo() {
             {[0, 1, 2, 3].map(index => <span key={index} className={cn('h-1.5 rounded-full transition-all', index === slide ? 'w-5 bg-primary' : 'w-1.5 bg-border')} />)}
           </div>
         </div>}
+        {!custom && <DesgloseEjecutivo range={presetRange(period, data.asOfDate)} refresh={refresh} />}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {!custom && <figure className={cn(card, 'order-2 p-5 lg:order-1 lg:col-span-2')}>

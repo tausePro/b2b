@@ -13,7 +13,7 @@ function json(data: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await authorizeApiRoles(['direccion', 'super_admin', 'cartera']);
+  const auth = await authorizeApiRoles(['direccion', 'super_admin', 'cartera', 'cartera_pagos']);
   if (auth instanceof NextResponse) return auth;
   const fullAccess = [auth.actor.rol, ...auth.actor.rolesExtra].some(role => role === 'direccion' || role === 'super_admin');
   try {

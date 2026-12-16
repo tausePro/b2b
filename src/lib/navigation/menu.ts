@@ -84,6 +84,9 @@ export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
   cartera: [
     { label: 'Finanzas', items: [item('Dashboard', '/dashboard', 'dashboard'), item('Cartera', '/dashboard/cartera', 'wallet')] },
   ],
+  cartera_pagos: [
+    { label: 'Finanzas', items: [item('Dashboard', '/dashboard', 'dashboard'), item('Cartera y Pagos', '/dashboard/cartera', 'wallet')] },
+  ],
   compras: [
     { label: 'Operación', items: [
       item('Compras con proveedores', '/dashboard/compras', 'truck'), item('Pedidos', '/dashboard/pedidos', 'orders'), item('Catálogo', '/dashboard/catalogo', 'catalog'),

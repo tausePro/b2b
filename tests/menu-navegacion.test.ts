@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canAccessDashboardPath } from '../src/lib/auth/routeAccess';
+import { userHasAnyRole } from '../src/lib/auth/roles';
+import { invoiceReferences, PAYMENT_LOOKUP_ROLES } from '../src/lib/gerencia/pagos';
 import { buildMenuGroups, buildMobileDestinations, isMenuItemActive, MENU_BY_ROLE } from '../src/lib/navigation/menu';
 import type { UserRole } from '../src/types';
+
+test('Cartera y Pagos permite consultar cruces sin abrir Gerencia ni ampliar el rol de Cartera', () => {
+  assert.equal(userHasAnyRole({ rol: 'cartera_pagos' }, PAYMENT_LOOKUP_ROLES), true);
+  assert.equal(userHasAnyRole({ rol: 'cartera', rolesExtra: ['cartera_pagos'] }, PAYMENT_LOOKUP_ROLES), true);
+  for (const rol of ['cartera', 'asesor', 'compras', 'editor_contenido', 'comprador', 'aprobador'] as const) {
+    assert.equal(userHasAnyRole({ rol }, PAYMENT_LOOKUP_ROLES), false);
+  }
+  assert.equal(canAccessDashboardPath('cartera_pagos', '/dashboard/cartera'), true);
+  for (const path of ['gerencia', 'analitica', 'comisiones', 'compras', 'pedidos', 'leads', 'clientes']) {
+    assert.equal(canAccessDashboardPath('cartera_pagos', `/dashboard/${path}`), false);
+  }
+  assert.deepEqual(invoiceReferences('5100012395 INIM23658 14.10.2026\nINIM23510. 7/10/2026 COP\nINIM23512. INIM23510'), ['INIM23658', 'INIM23510', 'INIM23512']);
+});
 
 test('menú agrupado: Dirección ve Gerencia, Comercial, Operación y Sistema como en la propuesta', () => {
   const groups = buildMenuGroups(['direccion']);

@@ -2,11 +2,13 @@
 
 import { Wallet } from 'lucide-react';
 import DashboardCartera from '@/components/dashboards/DashboardCartera';
+import PagosAplicados from '@/components/dashboards/PagosAplicados';
 import GerenciaTabs from '@/components/dashboards/GerenciaTabs';
 import { OpenBalances } from '@/components/dashboards/GerenciaFinanzas';
 import { useAuth } from '@/contexts/AuthContext';
 import { userHasAnyRole } from '@/lib/auth/roles';
 import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
+import { PAYMENT_LOOKUP_ROLES } from '@/lib/gerencia/pagos';
 
 export default function CarteraPage() {
   const { user } = useAuth();
@@ -21,6 +23,7 @@ export default function CarteraPage() {
           ? 'Cuentas por cobrar y por pagar de Odoo, con antigüedad y detalle por documento.'
           : 'Cuentas por cobrar de Odoo: facturas pendientes, vencidos por antigüedad y detalle por cliente.'}</p>
       </header>
+      {userHasAnyRole(user, PAYMENT_LOOKUP_ROLES) && <PagosAplicados key={user.id} />}
       {fullAccess && <DashboardCartera embedded />}
       <OpenBalances key={getBogotaCalendarDate()} userId={user.id} refresh={0} receivableOnly={!fullAccess} />
     </div>

@@ -77,6 +77,7 @@ export default function DashboardPage() {
         </div>
       );
     case 'cartera':
+    case 'cartera_pagos':
       return <DashboardCartera />;
     default:
       return (
