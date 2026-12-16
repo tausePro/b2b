@@ -241,12 +241,13 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 - Antes del 2026-11-04 se sumaban también los saldos de VALU OLIVEROS SAS (+43.342.535 por cobrar y +254.242.053 por pagar). Al 2026-11-04, INVERSIONES IMPRIMA SAS: por cobrar 1.016.602.317,13 (clientes 1.045.569.929,00 menos anticipos de clientes 28.967.611,87) y por pagar 430.241.005,11 (proveedores 417.999.224,21 más otras cuentas por pagar 32.810.724,54 menos anticipos a proveedores 20.568.943,64).
 - Las retenciones, impuestos y obligaciones laborales del PUC (clases 13, 23 y 24) no son cuentas tipo por cobrar o por pagar en Odoo y no se incluyen.
 
-## Cartera y Pagos (migración manual 059)
+## Contabilidad / Administrativo: pagos de clientes (migración manual 059)
 
-- Ejecutar `supabase/migrations/059_rol_cartera_pagos.sql` en Supabase antes de asignar el rol principal o extra `cartera_pagos` en Administradores. No crea usuarios ni concede acceso directo a pedidos. El rol `cartera` actual no cambia.
-- En `/dashboard/cartera`, `cartera_pagos` consulta cuentas por cobrar y cruces por factura. Solo Dirección y Super Admin pueden consultar cuentas por pagar. La consulta de cruces también está disponible para estos dos roles.
-- Pegar texto del comprobante o referencias INIM. El navegador extrae hasta 100 referencias distintas y solo envía esos números a `GET /api/gerencia/cartera/pagos?facturas=...`. No se sube el PDF ni se registra un pago. Facturas de cliente publicadas de la compañía activa, en COP; saldo residual y cruces de `account.partial.reconcile` por diario de contrapartida. Cada importe es lo aplicado a esa factura, no el valor total del asiento.
+- Ejecutar `supabase/migrations/059_rol_contabilidad.sql` en Supabase antes de asignar `contabilidad` en Administradores. Reemplaza la propuesta de 059 anterior; no crea ni reasigna usuarios. Para limitar el acceso a pagos de clientes, asignar como rol principal sin roles extra.
+- `contabilidad` abre `/dashboard/pagos-clientes`, sin acceso al tablero ni al API de Cartera. `cartera` conserva cuentas por cobrar, sin consulta de pagos. Dirección y Super Admin pueden consultar ambos módulos y son los únicos que ven cuentas por pagar.
+- Pegar texto del comprobante o referencias INIM. El navegador extrae hasta 100 referencias distintas y solo envía esos números a `GET /api/gerencia/pagos-clientes?facturas=...`. No se sube el PDF ni se registra un pago. Facturas de cliente publicadas de la compañía activa, en COP; saldo residual y cruces de `account.partial.reconcile` por diario de contrapartida. Cada importe es lo aplicado a esa factura, no el valor total del asiento.
 - Es una consulta del historial, no una conciliación bancaria ni una liquidación fiscal. El saldo cero no prueba confirmación bancaria. Un comprobante puede mostrar importes distintos por factura aunque el total coincida con Odoo. No deducir retenciones ni modificar conciliaciones por una diferencia.
+- Flujo confirmado para una futura automatización: recibos de las retenciones, luego recibo de caja por el neto ingresado y después conciliación bancaria. Base individual salvo acumulación confirmada del mismo día; ReteICA depende de la sede y del municipio aplicable, no de la dirección principal. Pendiente decidir entre archivo e integración directa. Ninguna de las dos vías de registro está habilitada.
 
 ## Bono Plataforma para asesoras
 

@@ -1,5 +1,5 @@
 export const PAYMENT_LOOKUP_LIMIT = 100;
-export const PAYMENT_LOOKUP_ROLES = ['cartera_pagos', 'direccion', 'super_admin'] as const;
+export const PAYMENT_LOOKUP_ROLES = ['contabilidad', 'direccion', 'super_admin'] as const;
 
 /** Extraer en el navegador: datos bancarios y contactos del comprobante no viajan al API. */
 export function invoiceReferences(text: string): string[] {

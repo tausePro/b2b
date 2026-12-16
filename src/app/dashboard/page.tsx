@@ -26,6 +26,9 @@ export default function DashboardPage() {
     if (!loading && user?.rol === 'compras') {
       router.replace('/dashboard/compras');
     }
+    if (!loading && user?.rol === 'contabilidad') {
+      router.replace('/dashboard/pagos-clientes');
+    }
   }, [loading, user, router]);
 
   if (loading) {
@@ -70,14 +73,14 @@ export default function DashboardPage() {
         </div>
       );
     case 'compras':
+    case 'contabilidad':
       return (
         <div className="flex flex-col items-center justify-center h-full mt-20 gap-4">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
-          <p className="text-muted">Redirigiendo a compras con proveedores...</p>
+          <p className="text-muted">{user.rol === 'contabilidad' ? 'Abriendo pagos de clientes...' : 'Redirigiendo a compras con proveedores...'}</p>
         </div>
       );
     case 'cartera':
-    case 'cartera_pagos':
       return <DashboardCartera />;
     default:
       return (

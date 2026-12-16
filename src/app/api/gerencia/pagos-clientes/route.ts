@@ -5,6 +5,7 @@ import { PAYMENT_LOOKUP_ROLES } from '@/lib/gerencia/pagos';
 import { lookupInvoiceSettlements } from '@/lib/gerencia/pagos.server';
 
 export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: NextRequest) {

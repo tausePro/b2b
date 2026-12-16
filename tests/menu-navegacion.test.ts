@@ -2,20 +2,32 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canAccessDashboardPath } from '../src/lib/auth/routeAccess';
 import { userHasAnyRole } from '../src/lib/auth/roles';
+import { OPEN_BALANCE_ROLES } from '../src/lib/gerencia/cartera';
 import { invoiceReferences, PAYMENT_LOOKUP_ROLES } from '../src/lib/gerencia/pagos';
 import { buildMenuGroups, buildMobileDestinations, isMenuItemActive, MENU_BY_ROLE } from '../src/lib/navigation/menu';
 import type { UserRole } from '../src/types';
 
-test('Cartera y Pagos permite consultar cruces sin abrir Gerencia ni ampliar el rol de Cartera', () => {
-  assert.equal(userHasAnyRole({ rol: 'cartera_pagos' }, PAYMENT_LOOKUP_ROLES), true);
-  assert.equal(userHasAnyRole({ rol: 'cartera', rolesExtra: ['cartera_pagos'] }, PAYMENT_LOOKUP_ROLES), true);
+test('Contabilidad solo consulta pagos de clientes y Cartera conserva su tablero sin acceso a pagos', () => {
+  assert.deepEqual(buildMenuGroups(['contabilidad']).flatMap(group => group.items.map(item => item.href)), ['/dashboard/pagos-clientes']);
+  assert.equal(userHasAnyRole({ rol: 'contabilidad' }, PAYMENT_LOOKUP_ROLES), true);
+  assert.equal(userHasAnyRole({ rol: 'contabilidad' }, OPEN_BALANCE_ROLES), false);
+  assert.equal(userHasAnyRole({ rol: 'cartera' }, OPEN_BALANCE_ROLES), true);
+  assert.equal(canAccessDashboardPath('contabilidad', '/dashboard/pagos-clientes'), true);
+  assert.equal(canAccessDashboardPath('cartera', '/dashboard/cartera'), true);
   for (const rol of ['cartera', 'asesor', 'compras', 'editor_contenido', 'comprador', 'aprobador'] as const) {
     assert.equal(userHasAnyRole({ rol }, PAYMENT_LOOKUP_ROLES), false);
+    assert.equal(canAccessDashboardPath(rol, '/dashboard/pagos-clientes'), false);
   }
-  assert.equal(canAccessDashboardPath('cartera_pagos', '/dashboard/cartera'), true);
-  for (const path of ['gerencia', 'analitica', 'comisiones', 'compras', 'pedidos', 'leads', 'clientes']) {
-    assert.equal(canAccessDashboardPath('cartera_pagos', `/dashboard/${path}`), false);
+  for (const path of ['cartera', 'gerencia', 'analitica', 'comisiones', 'compras', 'pedidos', 'leads', 'clientes']) {
+    assert.equal(canAccessDashboardPath('contabilidad', `/dashboard/${path}`), false);
   }
+  for (const rol of ['direccion', 'super_admin'] as const) {
+    assert.equal(userHasAnyRole({ rol }, OPEN_BALANCE_ROLES), true);
+    assert.equal(userHasAnyRole({ rol }, PAYMENT_LOOKUP_ROLES), true);
+  }
+});
+
+test('pagos: extrae las referencias de los comprobantes de CES y ARIS sin repetir ni tomar números internos', () => {
   assert.deepEqual(invoiceReferences('5100012395 INIM23658 14.10.2026\nINIM23510. 7/10/2026 COP\nINIM23512. INIM23510'), ['INIM23658', 'INIM23510', 'INIM23512']);
 });
 
@@ -58,7 +70,7 @@ test('barra inferior del celular: Gerencia según la propuesta y cada destino pe
   assert.equal(canAccessDashboardPath('asesor', '/dashboard/catalogo'), false);
   assert.deepEqual(buildMobileDestinations(['cartera']).map(item => item.label), ['Dashboard', 'Cartera']);
   assert.deepEqual(buildMobileDestinations(['compras']).map(item => item.label), ['Compras', 'Pedidos', 'Catálogo']);
-  for (const role of ['super_admin', 'direccion', 'asesor', 'compras', 'cartera'] as UserRole[]) {
+  for (const role of ['super_admin', 'direccion', 'asesor', 'compras', 'cartera', 'contabilidad'] as UserRole[]) {
     for (const item of buildMobileDestinations([role])) assert.equal(canAccessDashboardPath(role, item.href), true, `${role} → ${item.href}`);
   }
 });

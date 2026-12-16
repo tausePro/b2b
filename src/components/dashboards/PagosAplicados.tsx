@@ -5,7 +5,7 @@ import { invoiceReferences, PAYMENT_LOOKUP_LIMIT, type SettlementReport } from '
 
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-export default function PagosAplicados() {
+export default function PagosAplicados({ expanded = false }: { expanded?: boolean }) {
   const [text, setText] = useState('');
   const [report, setReport] = useState<SettlementReport | null>(null);
   const [error, setError] = useState('');
@@ -17,7 +17,7 @@ export default function PagosAplicados() {
     setError('');
     setReport(null);
     try {
-      const response = await fetch(`/api/gerencia/cartera/pagos?facturas=${names.join(',')}`, { cache: 'no-store' });
+      const response = await fetch(`/api/gerencia/pagos-clientes?facturas=${names.join(',')}`, { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'No se pudieron consultar los pagos.');
       setReport(data);
@@ -29,7 +29,7 @@ export default function PagosAplicados() {
   }
 
   return (
-    <details className="rounded-xl border border-border bg-white p-4">
+    <details open={expanded} className="rounded-xl border border-border bg-white p-4">
       <summary className="cursor-pointer font-semibold">Pagos y retenciones aplicados por factura</summary>
       <p className="mt-2 text-sm text-muted">Pega el texto del comprobante o los números de factura. Solo se consultan referencias INIM en Odoo. No se registra ningún pago.</p>
       <label className="mt-4 block text-sm font-medium">
