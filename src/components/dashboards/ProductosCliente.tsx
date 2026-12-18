@@ -1,17 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Download, FileSpreadsheet, Loader2, PackageSearch, Search } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Loader2, PackageSearch, Search } from 'lucide-react';
+import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
+import { presetRange } from '@/lib/gerencia/periodos';
 import {
-  buildOdooPricelistCsv, buildWorkCsv, filterCustomerProducts, pricelistName,
-  type CustomerProductsReport, type CustomerSearchResult,
+  filterCustomerProducts, pricelistName, type CustomerProduct, type CustomerProductsReport, type CustomerSearchResult,
 } from '@/lib/gerencia/productosCliente';
+import VentasCliente, { formatPrice } from './VentasCliente';
+import styles from './ProductosCliente.module.css';
 
 const dateFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'UTC' });
 const quantity = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 const formatDate = (value: string | null) => (value ? dateFormatter.format(new Date(`${value}T00:00:00Z`)) : '—');
-const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 });
-const formatPrice = (value: number | null) => (value === null ? '—' : money.format(value));
 /** Último precio frente al promedio del período: marca si subió o bajó más de 0,5 %. */
 function priceTrend(last: number | null, average: number | null) {
   if (last === null || average === null || average <= 0) return null;
@@ -34,18 +35,55 @@ async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
   return payload as T;
 }
 
-function download(filename: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8;' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+function ProductRow({ product }: { product: CustomerProduct }) {
+  const [open, setOpen] = useState(false);
+  const trend = priceTrend(product.lastUnitPrice, product.averageUnitPrice);
+  return (
+    <>
+      <tr>
+        <th scope="row" className="min-w-52 border-t border-border px-4 py-3 text-left align-top font-medium">
+          <span className="block font-mono text-xs text-muted">{product.sku ?? 'Sin SKU'}</span>
+          {product.name}
+          <button type="button" aria-expanded={open} aria-label={`Historial de ${product.name}`} onClick={() => setOpen(!open)}
+            className="mt-1 flex min-h-8 items-center gap-1 text-xs font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary">
+            <ChevronDown className={`h-4 w-4 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            {open ? 'Ocultar historial' : 'Ver historial por factura'}
+          </button>
+        </th>
+        <td data-label="Cantidad neta" className={`${cell} border-t border-border`}>{product.mixedUnits ? 'Unidades mixtas' : `${quantity.format(product.quantity)} ${product.unitName}`}</td>
+        <td data-label="Venta neta sin IVA" className={`${cell} whitespace-nowrap border-t border-border font-semibold`}>{formatPrice(product.netSales)}</td>
+        <td data-label="Compras" className={`${cell} border-t border-border`}>{product.purchaseCount}</td>
+        <td data-label="Última compra" className={`${cell} whitespace-nowrap border-t border-border`}>{formatDate(product.lastPurchase)}</td>
+        <td data-label="Último precio sin IVA" className={`${cell} whitespace-nowrap border-t border-border`}>
+          {formatPrice(product.lastUnitPrice)}
+          {trend && <span className={`block text-xs ${trend.up ? 'text-amber-800' : 'text-emerald-700'}`}>{trend.label}</span>}
+        </td>
+        <td data-label="Precio promedio" className={`${cell} whitespace-nowrap border-t border-border`}>{formatPrice(product.averageUnitPrice)}</td>
+      </tr>
+      {open && <tr>
+        <td colSpan={7} className="bg-background-light p-3">
+          <table className="w-full text-sm">
+            <caption className="sr-only">Historial de precios sin IVA de {product.name}</caption>
+            <thead><tr>
+              <th scope="col" className="p-2 text-left">Documento</th><th scope="col" className={heading}>Fecha</th>
+              <th scope="col" className={heading}>Cantidad</th><th scope="col" className={heading}>Precio sin IVA</th>
+              <th scope="col" className={heading}>Venta neta sin IVA</th>
+            </tr></thead>
+            <tbody>{product.history.map(line => (
+              <tr key={line.id} className="border-t border-border">
+                <th scope="row" className="p-2 text-left font-medium">{line.credit ? 'Nota crédito' : 'Factura'} {line.document}</th>
+                <td data-label="Fecha" className={cell}>{formatDate(line.invoiceDate)}</td>
+                <td data-label="Cantidad" className={cell}>{quantity.format(line.quantity)} {line.unitName}</td>
+                <td data-label="Precio sin IVA" className={cell}>{formatPrice(line.unitPrice)}</td>
+                <td data-label="Venta neta sin IVA" className={cell}>{formatPrice(line.netSales)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </td>
+      </tr>}
+    </>
+  );
 }
-
-const fileSlug = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'cliente';
 
 export default function ProductosCliente({ initialCustomerId = null }: { initialCustomerId?: number | null }) {
   const [draft, setDraft] = useState('');
@@ -89,7 +127,7 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
     <div className="space-y-6">
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground"><PackageSearch className="h-6 w-6 text-primary" aria-hidden="true" />Productos por cliente</h1>
-        <p className="mt-1 text-sm text-muted">Busca un cliente de Odoo, revisa los productos que ha comprado y a qué precio, y descarga la base para su lista de precios. Las asesoras ven solo sus clientes asignados en Odoo.</p>
+        <p className="mt-1 text-sm text-muted">Consulta ventas, cantidades y precios por factura de Odoo. Descarga el informe en Excel o PDF. Las asesoras ven solo sus clientes asignados.</p>
       </header>
 
       {!detail && <>
@@ -125,22 +163,24 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
           <button type="button" className={button} onClick={() => { setDetail(null); setReport(null); }}><ArrowLeft className="h-4 w-4" aria-hidden="true" />Volver a la búsqueda</button>
           {!currentReport && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Consultando facturas del cliente…</p>}
           {currentReport?.error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{currentReport.error}</p>}
-          {data && <>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 id="productos-cliente" className="text-lg font-semibold">{data.customer.name}</h2>
-                <p className="text-sm text-muted">NIT: {data.customer.vat ?? 'No registrado'} · Tarifa actual en Odoo: {data.customer.pricelistName ?? 'ninguna'} · {data.invoiceCount} facturas · {data.products.length} productos</p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={button} disabled={data.products.length === 0} onClick={() => download(`productos-${fileSlug(data.customer.name)}-${data.range.from}-a-${data.range.to}.csv`, buildWorkCsv(data))}><FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Descargar Excel para trabajar</button>
-                <button type="button" className={button} disabled={data.products.length === 0} onClick={() => download(`tarifa-odoo-${fileSlug(data.customer.name)}.csv`, buildOdooPricelistCsv(data))}><Download className="h-4 w-4" aria-hidden="true" />Descargar para importar en Odoo</button>
-              </div>
-            </div>
-            <form className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-white p-4" onSubmit={(event) => { event.preventDefault(); setDetail({ id: data.customer.id, from: period.from, to: period.to }); }}>
+          {data && <div>
+            <h2 id="productos-cliente" className="text-lg font-semibold">{data.customer.name}</h2>
+            <p className="text-sm text-muted">NIT: {data.customer.vat ?? 'No registrado'} · Tarifa actual en Odoo: {data.customer.pricelistName ?? 'ninguna'} · {data.products.length} productos</p>
+          </div>}
+          {currentReport && (
+            <form className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-white p-4" onSubmit={(event) => { event.preventDefault(); setDetail({ id: detail.id, ...period }); }}>
               <label className="text-sm font-medium">Desde<input type="date" value={period.from} max={period.to || undefined} required onChange={(event) => setPeriod(value => ({ ...value, from: event.target.value }))} className={input} /></label>
               <label className="text-sm font-medium">Hasta<input type="date" value={period.to} min={period.from || undefined} required onChange={(event) => setPeriod(value => ({ ...value, to: event.target.value }))} className={input} /></label>
               <button type="submit" className={button}>Aplicar período</button>
+              <button type="button" className={button} onClick={() => setDetail({ id: detail.id, ...presetRange('anio', getBogotaCalendarDate()) })}>Año a la fecha</button>
+              <button type="button" className={button} onClick={() => {
+                const year = Number(getBogotaCalendarDate().slice(0, 4)) - 1;
+                setDetail({ id: detail.id, from: `${year}-01-01`, to: `${year}-12-31` });
+              }}>Año anterior</button>
             </form>
+          )}
+          {data && <>
+            <VentasCliente report={data} datesChanged={period.from !== data.range.from || period.to !== data.range.to} />
             <div className="flex flex-wrap items-center gap-3">
               <label className="relative min-w-64 flex-1 sm:max-w-md">
                 <span className="sr-only">Buscar producto del cliente</span>
@@ -153,25 +193,16 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
                 {productSearch && <span> · las descargas incluyen todos</span>}
               </p>
             </div>
-            <div className="overflow-auto rounded-xl border border-border bg-white" style={{ maxBlockSize: 'min(720px, 80vh)' }} role="region" aria-labelledby="productos-cliente-tabla" tabIndex={0}>
+            <div className={`${styles.products} overflow-auto rounded-xl border border-border bg-white`} style={{ maxBlockSize: 'min(720px, 80vh)' }} role="region" aria-labelledby="productos-cliente-tabla" tabIndex={0}>
               <table className="w-full border-separate border-spacing-0 text-sm">
                 <caption id="productos-cliente-tabla" className="px-4 py-3 text-left font-semibold">Productos comprados del {formatDate(data.range.from)} al {formatDate(data.range.to)}</caption>
-                <thead className="sticky top-0 z-10 bg-background-light"><tr><th scope="col" className="px-4 py-3 text-left font-medium text-muted">SKU</th><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Producto</th><th scope="col" className={heading}>Cantidad (neta)</th><th scope="col" className={heading}>Veces comprado</th><th scope="col" className={heading}>Última compra</th><th scope="col" className={heading}>Último precio (sin IVA)</th><th scope="col" className={heading}>Promedio</th></tr></thead>
-                <tbody>{visibleProducts.map(product => (
-                  <tr key={product.productId}>
-                    <td className="border-t border-border px-4 py-3 align-top font-mono text-xs">{product.sku ?? '—'}</td>
-                    <th scope="row" className="border-t border-border px-4 py-3 text-left align-top font-medium">{product.name}</th>
-                    <td className={`${cell} border-t border-border`}>{quantity.format(product.quantity)} {product.unitName}{product.mixedUnits && <span className="mt-1 block text-xs text-amber-800">Unidades mixtas</span>}</td>
-                    <td className={`${cell} border-t border-border`}>{product.purchaseCount}</td>
-                    <td className={`${cell} border-t border-border`}>{formatDate(product.lastPurchase)}</td>
-                    <td className={`${cell} border-t border-border`}>
-                      <span className="font-semibold">{formatPrice(product.lastUnitPrice)}</span>
-                      {product.lastPriceDate && <span className="block text-xs text-muted">{formatDate(product.lastPriceDate)}</span>}
-                      {(() => { const trend = priceTrend(product.lastUnitPrice, product.averageUnitPrice); return trend && <span className={`block text-xs ${trend.up ? 'text-amber-800' : 'text-emerald-700'}`}>{trend.label}</span>; })()}
-                    </td>
-                    <td className={`${cell} border-t border-border`}>{formatPrice(product.averageUnitPrice)}</td>
-                  </tr>
-                ))}</tbody>
+                <thead className="sticky top-0 z-10 bg-background-light"><tr>
+                  <th scope="col" className="px-4 py-3 text-left font-medium text-muted">SKU / Producto</th>
+                  <th scope="col" className={heading}>Cantidad neta</th><th scope="col" className={heading}>Venta neta sin IVA</th>
+                  <th scope="col" className={heading}>Compras</th><th scope="col" className={heading}>Última compra</th>
+                  <th scope="col" className={heading}>Último precio sin IVA</th><th scope="col" className={heading}>Promedio</th>
+                </tr></thead>
+                <tbody>{visibleProducts.map(product => <ProductRow key={product.productId} product={product} />)}</tbody>
               </table>
               {data.products.length === 0 && <p className="px-4 pb-4 text-sm text-muted">El cliente no tiene productos facturados en el período.</p>}
               {data.products.length > 0 && visibleProducts.length === 0 && <p className="px-4 pb-4 text-sm text-muted">Ningún producto coincide con “{productSearch.trim()}”. Prueba con otra palabra o con el SKU.</p>}

@@ -5,7 +5,10 @@
 
 import type { UserCompanyMembership } from '@/lib/auth/companyContext';
 
-export type UserRole = 'super_admin' | 'comprador' | 'aprobador' | 'asesor' | 'direccion' | 'editor_contenido' | 'compras' | 'cartera';
+export const INTERNAL_ROLES = ['super_admin', 'asesor', 'direccion', 'editor_contenido', 'compras', 'cartera', 'contabilidad'] as const;
+export type InternalRole = typeof INTERNAL_ROLES[number];
+export const USER_ROLES = [...INTERNAL_ROLES, 'comprador', 'aprobador'] as const;
+export type UserRole = typeof USER_ROLES[number];
 
 export interface User {
   id: string;
@@ -408,6 +411,17 @@ export const ROLE_CONFIG: Record<UserRole, {
     canViewDashboard: false,
     canManageBudgets: false,
     canViewTraceability: true,
+    isImprima: true,
+  },
+  contabilidad: {
+    label: 'Contabilidad / Administrativo',
+    showPrices: false,
+    canCreateOrders: false,
+    canApproveOrders: false,
+    canValidateOrders: false,
+    canViewDashboard: false,
+    canManageBudgets: false,
+    canViewTraceability: false,
     isImprima: true,
   },
 };

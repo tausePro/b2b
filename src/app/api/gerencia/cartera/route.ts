@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authorizeApiRoles } from '@/lib/auth/apiRouteGuards';
 import { FinancialDataError } from '@/lib/gerencia/finanzas.server';
 import { getOpenBalanceReport } from '@/lib/gerencia/cartera.server';
-import { receivableOnlyReport, type BalanceStatus, type OpenBalanceFilters } from '@/lib/gerencia/cartera';
+import { OPEN_BALANCE_ROLES, receivableOnlyReport, type BalanceStatus, type OpenBalanceFilters } from '@/lib/gerencia/cartera';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -13,7 +13,7 @@ function json(data: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await authorizeApiRoles(['direccion', 'super_admin', 'cartera']);
+  const auth = await authorizeApiRoles(OPEN_BALANCE_ROLES);
   if (auth instanceof NextResponse) return auth;
   const fullAccess = [auth.actor.rol, ...auth.actor.rolesExtra].some(role => role === 'direccion' || role === 'super_admin');
   try {

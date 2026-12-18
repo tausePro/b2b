@@ -1,5 +1,6 @@
 import { roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 
+export const OPEN_BALANCE_ROLES = ['direccion', 'super_admin', 'cartera'] as const;
 export type BalanceSide = 'receivable' | 'payable';
 export type BalanceStatus = 'all' | 'overdue' | 'not_due' | 'credit' | 'no_due_date';
 export const BALANCE_PAGE_SIZE = 50;

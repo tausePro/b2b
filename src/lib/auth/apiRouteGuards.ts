@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
-import type { UserRole } from '@/types';
+import { USER_ROLES, type UserRole } from '@/types';
 
 export type ApiActorRole = UserRole | 'editor_contenido';
 
@@ -99,7 +99,7 @@ export async function authorizeApiRoles(
       rolesExtra = extraRows
         .map((row) => String((row as { rol: string }).rol))
         .filter((r): r is ApiActorRole =>
-          ['super_admin', 'comprador', 'aprobador', 'asesor', 'direccion', 'editor_contenido', 'compras', 'cartera'].includes(r),
+          USER_ROLES.includes(r as UserRole),
         ) as ApiActorRole[];
     }
   } catch {

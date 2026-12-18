@@ -3,7 +3,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { getFinancialReport } from './finanzas.server';
-import type { FinancialGroup, FinancialRange } from './finanzas';
+import type { BusinessUnitSummary, FinancialGroup, FinancialRange } from './finanzas';
 import { percentChange, shiftDateYear } from './resumen';
 
 export interface AdvisorPerformanceRow {
@@ -36,6 +36,7 @@ export interface AdvisorPerformanceReport {
   generatedAt: string;
   singleMonth: string | null;
   rows: AdvisorPerformanceRow[];
+  businessUnits: BusinessUnitSummary[];
   totals: { sales: number; previousSales: number; previousYearSales: number };
 }
 
@@ -116,7 +117,7 @@ export async function getAdvisorPerformance(admin: SupabaseClient, range: Financ
   }).sort((a, b) => b.sales - a.sales);
 
   return {
-    range, previousRange: current.previousRange, previousYearRange, generatedAt: current.generatedAt, singleMonth, rows,
+    range, previousRange: current.previousRange, previousYearRange, generatedAt: current.generatedAt, singleMonth, rows, businessUnits: current.businessUnits,
     totals: { sales: current.totals.netSales, previousSales: previous.totals.netSales, previousYearSales: previousYear.totals.netSales },
   };
 }

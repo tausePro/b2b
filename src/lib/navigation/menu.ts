@@ -84,6 +84,9 @@ export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
   cartera: [
     { label: 'Finanzas', items: [item('Dashboard', '/dashboard', 'dashboard'), item('Cartera', '/dashboard/cartera', 'wallet')] },
   ],
+  contabilidad: [
+    { label: 'Contabilidad', items: [item('Pagos de clientes', '/dashboard/pagos-clientes', 'wallet')] },
+  ],
   compras: [
     { label: 'Operación', items: [
       item('Compras con proveedores', '/dashboard/compras', 'truck'), item('Pedidos', '/dashboard/pedidos', 'orders'), item('Catálogo', '/dashboard/catalogo', 'catalog'),
@@ -120,7 +123,7 @@ export function isMenuItemActive(pathname: string, pattern: string): boolean {
 const SHORT_LABELS: Record<string, string> = {
   'Resumen Ejecutivo': 'Resumen', 'Compras con proveedores': 'Compras', 'Gestión Pedidos': 'Pedidos', 'Mis Clientes': 'Clientes',
   'Bono Plataforma': 'Bono', 'CMS Landing': 'CMS', 'Mis Pedidos': 'Pedidos', 'Panel Admin': 'Admin',
-  'Mi tablero comercial': 'Tablero', 'Tablero comercial': 'Tablero',
+  'Mi tablero comercial': 'Tablero', 'Tablero comercial': 'Tablero', 'Pagos de clientes': 'Pagos',
 };
 
 /** Barra inferior del celular: 4 destinos (Gerencia según la propuesta; los demás, sus primeras opciones del menú). */

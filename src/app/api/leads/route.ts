@@ -3,15 +3,13 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeApiRoles } from '@/lib/auth/apiRouteGuards';
 import { userHasAnyRole } from '@/lib/auth/roles';
-
-const LEAD_MANAGER_ROLES = ['super_admin', 'direccion', 'editor_contenido'] as const;
 import { LEAD_ID_PATTERN, parseAdminLeadQuery } from '@/lib/leads-query';
 import { safeEnqueueLeadNotifications } from '@/lib/notifications/leads';
 import {
-  LEAD_TRACKING_MIGRATION_MESSAGE, leadTrackingEnabled, loadAdvisorNames, loadLatestNotes, loadLeadAdvisors, loadLeadEvents, recordLeadEvents,
+  LEAD_TRACKING_MIGRATION_MESSAGE, getImprimaWebAdvisor, leadTrackingEnabled, loadAdvisorNames, loadLatestNotes, loadLeadAdvisors, loadLeadEvents, recordLeadEvents,
   type LeadLatestNote,
 } from '@/lib/leads/seguimiento.server';
-import { LEAD_ESTADOS } from '@/lib/leads/seguimiento';
+import { isImprimaWebLead, LEAD_ESTADOS } from '@/lib/leads/seguimiento';
 import { LEAD_GOALS_MIGRATION_MESSAGE, LeadGoalError, isNewClient, validateCitaDate } from '@/lib/leads/metas';
 import { clientStatusEvent, leadGoalsEnabled, resolveOdooClientForLead } from '@/lib/leads/metas.server';
 import { safeSendPushToUsers } from '@/lib/push/push.server';
@@ -25,6 +23,7 @@ import {
   type EmpaquesPersonalizadosDetalle,
 } from '@/lib/empaques/personalizados-shared';
 
+const LEAD_MANAGER_ROLES = ['super_admin', 'direccion', 'editor_contenido'] as const;
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -143,6 +142,17 @@ function sanitizeClickAt(raw: unknown): string | null {
   return parsed.toISOString();
 }
 
+async function notifyAssignment(userId: string, id: string, lead: { nombre: string; empresa: string | null; telefono: string | null }) {
+  await safeSendPushToUsers([{
+    usuarioId: userId,
+    payload: buildPushPayload({
+      title: 'Te asignaron un lead',
+      body: [lead.nombre, lead.empresa, lead.telefono].filter(Boolean).join(' · '),
+      url: `/dashboard/leads?lead=${id}`, tag: `lead-asignado-${id}`,
+    }),
+  }]);
+}
+
 // POST — público: crear lead
 export async function POST(request: NextRequest) {
   try {
@@ -192,7 +202,7 @@ export async function POST(request: NextRequest) {
     // avisos por correo ni conversiones.
     let duplicateQuery = supabaseAdmin
       .from('leads')
-      .select()
+      .select('id')
       .eq('fuente', fuente)
       .ilike('nombre', nombre)
       .gte('created_at', new Date(Date.now() - LEAD_DUPLICATE_WINDOW_MS).toISOString())
@@ -205,6 +215,8 @@ export async function POST(request: NextRequest) {
 
     let data = duplicates?.[0] ?? null;
     if (!data) {
+      const advisor = isImprimaWebLead(fuente, request.headers.get('host') || request.nextUrl.hostname) && !numeroOverride
+        ? await getImprimaWebAdvisor() : null;
       const inserted = await supabaseAdmin
         .from('leads')
         .insert({
@@ -216,13 +228,21 @@ export async function POST(request: NextRequest) {
           fuente,
           estado: 'nuevo',
           whatsapp_enviado: true,
+          ...(advisor && { asignado_a: advisor.id }),
           ...attribution,
           click_at: clickAt,
         })
-        .select()
+        .select('id')
         .single();
       if (inserted.error) throw inserted.error;
       data = inserted.data;
+
+      if (advisor) {
+        await recordLeadEvents([{
+          lead_id: data.id, tipo: 'asignacion', usuario_id: null, detalle: `Asignación automática del sitio Imprima a ${advisor.nombre}`,
+        }]).catch(() => console.warn('[leads] No se pudo registrar el evento de asignación automática.'));
+        await notifyAssignment(advisor.id, data.id, contact);
+      }
 
       // Aviso interno por correo (outbox con reintentos). Nunca bloquea el lead.
       await safeEnqueueLeadNotifications(String(data.id));
@@ -476,16 +496,7 @@ export async function PUT(request: NextRequest) {
       lead = data;
     }
     if (tracking) await recordLeadEvents(events);
-    if (assignedAdvisor) {
-      await safeSendPushToUsers([{
-        usuarioId: assignedAdvisor.id,
-        payload: buildPushPayload({
-          title: 'Te asignaron un lead',
-          body: [lead.nombre, lead.empresa, lead.telefono].filter(Boolean).join(' · '),
-          url: `/dashboard/leads?lead=${id}`, tag: `lead-asignado-${id}`,
-        }),
-      }]);
-    }
+    if (assignedAdvisor) await notifyAssignment(assignedAdvisor.id, id, lead);
 
     return NextResponse.json({ lead: { ...lead, asignado_nombre: assignedAdvisor?.nombre ?? (lead.asignado_a ? undefined : null) } });
   } catch (err: unknown) {

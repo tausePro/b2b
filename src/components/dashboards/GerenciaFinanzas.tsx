@@ -11,8 +11,9 @@ import { userHasAnyRole } from '@/lib/auth/roles';
 import { getBogotaCalendarDate, getCommissionPeriodRange, PLATFORM_BONUS_START_DATE, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { REGULAR_COMMISSION_LABELS } from '@/lib/comisiones/habitual';
 import { CommissionBreakdown, PackagingPayments, commissionMonthLabel } from './ComisionHabitual';
+import { UnidadesNegocio } from './UnidadesNegocio';
 import type { CommissionPeriodStatus, PlatformBonusTotals } from '@/lib/comisiones/bonoPlataforma';
-import { decodeFinancialReport, defaultFinancialRange, validateFinancialRange } from '@/lib/gerencia/finanzas';
+import { BUSINESS_UNIT_LABELS, decodeFinancialReport, defaultFinancialRange, isBusinessUnit, validateFinancialRange } from '@/lib/gerencia/finanzas';
 import type { FinancialFilters, FinancialGroup, FinancialRange, FinancialReport, FinancialReportWire, FinancialTotals } from '@/lib/gerencia/finanzas';
 import type { BalanceSide, BalanceStatus, OpenBalanceReport } from '@/lib/gerencia/cartera';
 
@@ -28,7 +29,7 @@ const currencyFormatter = new Intl.NumberFormat('es-CO', { style: 'currency', cu
 const dateFormatter = new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const timestampFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
 
-type DrillFilters = { asesora: string; cliente: string; producto: string; factura: string };
+type DrillFilters = { unidad: string; asesora: string; cliente: string; producto: string; factura: string };
 type GerenciaFinanzasProps = { advisorId?: number | null };
 type ReadonlyResult<T> = { key: string; data: T | null; error: string | null };
 type BonusResponse = {
@@ -427,7 +428,11 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
   const [rangePending, setRangePending] = useState(false);
   const [filters, setFilters] = useState<DrillFilters>(() => {
     const query = new URLSearchParams(initialQuery);
-    return { asesora: advisorId === undefined ? query.get('asesora') ?? '' : advisorId === null ? 'none' : String(advisorId), cliente: query.get('cliente') ?? '', producto: query.get('producto') ?? '', factura: query.get('factura') ?? '' };
+    return {
+      unidad: query.get('unidad') ?? '',
+      asesora: advisorId === undefined ? query.get('asesora') ?? '' : advisorId === null ? 'none' : String(advisorId),
+      cliente: query.get('cliente') ?? '', producto: query.get('producto') ?? '', factura: query.get('factura') ?? '',
+    };
   });
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -463,6 +468,10 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
   let requestedFilters: FinancialFilters = { page };
   try {
     requestedFilters = { page, onlyMissingCost, advisorId: filters.asesora === 'none' ? null : positiveId(filters.asesora, 'Asesora'), clientId: positiveId(filters.cliente, 'Cliente'), productId: positiveId(filters.producto, 'Producto'), invoiceId: positiveId(filters.factura, 'Factura') };
+    if (filters.unidad) {
+      if (!isBusinessUnit(filters.unidad)) throw new Error('Elige una unidad de negocio válida.');
+      requestedFilters.unit = filters.unidad;
+    }
   } catch (error) {
     validationError ??= error instanceof Error ? error.message : 'Revisa los filtros.';
   }
@@ -474,7 +483,7 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
     const expected = JSON.parse(expectedFilters) as FinancialFilters;
     if (payload.range?.from !== range.from || payload.range?.to !== range.to || payload.currency !== 'COP'
       || !Array.isArray(payload.commissionBreakdown) || !Array.isArray(payload.packagingPayments)
-      || !payload.filters || payload.filters.advisorId !== expected.advisorId || payload.filters.clientId !== expected.clientId
+      || !payload.filters || payload.filters.unit !== expected.unit || payload.filters.advisorId !== expected.advisorId || payload.filters.clientId !== expected.clientId
       || payload.filters.productId !== expected.productId || payload.filters.invoiceId !== expected.invoiceId
       || Boolean(payload.filters.onlyMissingCost) !== Boolean(expected.onlyMissingCost)
       || !payload.pagination || payload.pagination.page !== Math.min(expected.page, payload.pagination.totalPages)
@@ -509,6 +518,7 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
   const isAdvisor = filters.asesora !== '';
   const selectedAdvisor = report?.selectedAdvisor ?? report?.advisors.find((group) => group.id === requestedFilters.advisorId);
   const dateQuery = new URLSearchParams({ desde: range.from, hasta: range.to });
+  if (filters.unidad) dateQuery.set('unidad', filters.unidad);
   const generalHref = `/dashboard/gerencia?${dateQuery}`;
   const advisorHref = (id: number | null) => {
     const params = new URLSearchParams(dateQuery);
@@ -579,7 +589,13 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
         </form>
         <p id="financial-range-note" className="text-xs text-muted">Máximo 366 días, hasta hoy en Bogotá ({today}). Las fechas corresponden a la factura o nota crédito, no a la creación del pedido. Editar fechas no consulta Odoo; aplica el rango o elige un preset.</p>
         {rangePending && <p role="status" className="rounded-lg bg-background-light px-4 py-3 text-sm text-muted">Hay fechas sin aplicar. Las cifras anteriores están ocultas para evitar asociarlas al nuevo rango. Pulsa Aplicar y consultar.</p>}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-sm font-medium text-foreground">Unidad de negocio
+            <select className={inputClass} value={filters.unidad} onChange={event => updateFilter('unidad', event.target.value)}>
+              <option value="">Consolidado</option>
+              {Object.entries(BUSINESS_UNIT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
           {(['cliente', 'producto', 'factura'] as const).map((name) => <label key={name} className="text-sm font-medium text-foreground">{{ cliente: 'Cliente', producto: 'Producto', factura: 'Factura / nota crédito' }[name]} · ID Odoo<input type="text" inputMode="numeric" className={inputClass} value={filters[name]} placeholder="Todos" onChange={(event) => updateFilter(name, event.target.value)} aria-describedby="financial-filter-note financial-error" /></label>)}
         </div>
         <p id="financial-filter-note" className="text-xs text-muted">Selecciona un nombre en las tablas para filtrar o introduce un ID Odoo positivo. Producto incluye todas sus unidades, siempre separadas en el resumen.</p>
@@ -595,6 +611,9 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
       {loading && <LoadingReport />}
       {report && !validationError && <>
         <p className="text-xs text-muted">Consultado: {timestampFormatter.format(new Date(report.generatedAt))} (Bogotá) · {dateLabel(report.range.from)} – {dateLabel(report.range.to)} · Moneda: {report.currency}. Importes en COP con dos decimales. La lectura puede reutilizarse durante un minuto.</p>
+        {report.filters.unit
+          ? <p className="text-sm font-semibold">Unidad: {BUSINESS_UNIT_LABELS[report.filters.unit]} · <button type="button" className={linkClass} onClick={() => updateFilter('unidad', '')}>Ver consolidado</button></p>
+          : <UnidadesNegocio rows={report.businessUnits} range={report.range} detailQuery={query.toString()} />}
         {report.warnings.length > 0 && (
           <details className="rounded-lg border border-border bg-white px-4 py-3 text-sm text-foreground">
             <summary className="cursor-pointer font-medium">Fuente y criterios ({report.warnings.length})</summary>

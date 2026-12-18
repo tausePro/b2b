@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowUp, Loader2 } from 'lucide-react';
+import { UnidadesNegocio } from './UnidadesNegocio';
 import type { AdvisorPerformanceReport, AdvisorPerformanceRow } from '@/lib/gerencia/rendimientoAsesoras.server';
 import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
 import { formatMoney, formatMoneyShort } from '@/lib/gerencia/formato';
@@ -89,6 +90,7 @@ export default function RendimientoAsesoras() {
       {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Consultando Odoo; puede tardar unos segundos…</p>}
       {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
       {report && <>
+        <UnidadesNegocio range={report.range} rows={report.businessUnits} />
         <p className="text-sm">Ventas del equipo: <strong>{formatMoney(report.totals.sales)}</strong> · {pct(report.totals.previousSales ? Math.round((report.totals.sales - report.totals.previousSales) / report.totals.previousSales * 1000) / 10 : null)} vs período anterior · {pct(report.totals.previousYearSales ? Math.round((report.totals.sales - report.totals.previousYearSales) / report.totals.previousYearSales * 1000) / 10 : null)} vs año anterior</p>
         <figure className={cn(card, 'p-5')}>
           <figcaption className="font-semibold">Ventas por asesora</figcaption>

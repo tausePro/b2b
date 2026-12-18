@@ -33,6 +33,7 @@ import {
 import { buildOpenBalanceReport, overdueDays } from '../src/lib/gerencia/cartera';
 import { EXCLUDED_WRITTEN_OFF_MOVES, loadOpenBalanceDataset } from '../src/lib/gerencia/cartera.server';
 import { getProductPurchaseHistory } from '../src/lib/compras/historial.server';
+import { getCustomerProducts } from '../src/lib/gerencia/productosCliente.server';
 import { loadExecutiveSummary } from '../src/lib/gerencia/resumen.server';
 import { nextCommissionMonth, type RegularCommissionBreakdown } from '../src/lib/comisiones/habitual';
 import { getRegularCommissionReport, resolveRegularCommissionScope } from '../src/lib/comisiones/habitual.server';
@@ -899,6 +900,35 @@ test('historial de compras real: costo más bajo y promedio coinciden con las ó
   const quantity = raw.reduce((sum, row) => sum + numeric(row.product_qty), 0);
   assert.equal(report.summary.averageUnitCost, roundCurrency(raw.reduce((sum, row) => sum + numeric(row.price_subtotal), 0) / quantity));
   console.log(JSON.stringify({ producto: report.product.name, compras: report.summary.purchaseCount, costoMasBajo: report.summary.lowest, promedio: report.summary.averageUnitCost }));
+});
+
+test('ventas de Universidad CES: productos, historial y meses cuadran con facturas y notas crédito de Odoo', async () => {
+  const config = await getServerOdooConfig();
+  assert.ok(config);
+  const session = await authenticate(config);
+  const company = await getOdooReportCompany(session);
+  const range = { from: '2026-01-01', to: '2026-11-30' };
+  const report = await getCustomerProducts(956, range);
+  const docs = await boundedSearch(session, 'account.move', [
+    ['company_id', '=', company.id], ['commercial_partner_id', '=', 956], ['state', '=', 'posted'],
+    ['move_type', 'in', ['out_invoice', 'out_refund']], ['invoice_date', '>=', range.from], ['invoice_date', '<=', range.to],
+  ], ['name', 'invoice_date', 'move_type', 'amount_untaxed_signed', 'amount_total_signed'], 1000);
+  assert.ok(report.creditCount > 0 && report.invoiceCount > 0);
+  assert.equal(report.invoiceCount + report.creditCount, docs.length);
+  assert.equal(report.months.length, 11);
+  for (const m of report.months) {
+    const month = docs.filter(doc => String(doc.invoice_date).startsWith(m.month));
+    assert.equal(m.netSales, roundCurrency(month.reduce((sum, doc) => sum + numeric(doc.amount_untaxed_signed), 0)));
+    assert.equal(m.totalWithTax, roundCurrency(month.reduce((sum, doc) => sum + numeric(doc.amount_total_signed), 0)));
+  }
+  const history = report.products.flatMap(p => p.history);
+  for (const doc of docs) {
+    const lines = history.filter(line => line.document === doc.name);
+    assert.ok(lines.length && lines.every(line => line.credit === (doc.move_type === 'out_refund')));
+    assert.equal(roundCurrency(lines.reduce((sum, line) => sum + line.netSales, 0)), doc.amount_untaxed_signed);
+  }
+  assert.equal(roundCurrency(report.products.reduce((sum, p) => sum + p.netSales, 0)), report.netSales);
+  assert.equal(report.netSales, roundCurrency(docs.reduce((sum, doc) => sum + numeric(doc.amount_untaxed_signed), 0)));
 });
 
 test('resumen ejecutivo real: mes cerrado, borradores y pedidos por facturar coinciden con Odoo', async () => {

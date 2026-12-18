@@ -12,8 +12,14 @@ export const ZERO_RECORDED_COST_ISSUE = 'Mercancía con costo cero en Odoo: la v
 export const PENDING_MARGIN_COMMISSION_ISSUE = 'Comisión pendiente: sin costo verificado no se puede confirmar el margen (menor al 10% paga 0%; en productos generales, entre 10% y 15% paga 0,5%).';
 
 export type FinancialChannel = 'portal' | 'mixed' | 'other';
+export const BUSINESS_UNIT_LABELS = { imprima: 'Imprima sin Empaques', empaques: 'Empaques', pendiente: 'Sin clasificar' } as const;
+export type BusinessUnit = keyof typeof BUSINESS_UNIT_LABELS;
+export function isBusinessUnit(value: string): value is BusinessUnit {
+  return Object.hasOwn(BUSINESS_UNIT_LABELS, value);
+}
 export interface FinancialRange { from: string; to: string }
 export interface FinancialFilters {
+  unit?: BusinessUnit;
   advisorId?: number | null;
   clientId?: number;
   productId?: number;
@@ -103,6 +109,10 @@ export interface FinancialCostReview {
 export interface FinancialCompany { id: number; name: string }
 export interface FinancialTrend { date: string; netSales: number; profit: number | null; commission: number | null }
 export interface FinancialAdvisor { id: number; name: string; portalAdvisorId: string | null }
+export interface BusinessUnitSummary extends Pick<FinancialTotals, 'netSales' | 'cost' | 'profit' | 'marginPercent' | 'missingCostLines'> {
+  unit: BusinessUnit;
+  previousSales: number;
+}
 export interface FinancialReport {
   selectedAdvisor?: FinancialAdvisor | null;
   company?: FinancialCompany;
@@ -114,6 +124,7 @@ export interface FinancialReport {
   generatedAt: string;
   totals: FinancialTotals;
   previousTotals: FinancialTotals;
+  businessUnits: BusinessUnitSummary[];
   commissionBreakdown: RegularCommissionBreakdown[];
   packagingPayments: PackagingCommissionPayment[];
   advisors: FinancialGroup[];
@@ -326,8 +337,26 @@ export function summarizeFinancialLines(lines: readonly FinancialLine[]): Financ
   };
 }
 
+/** Una factura puede mezclar unidades. El tramo de comisión no cambia la categoría del producto. */
+function businessUnit(line: FinancialLine): BusinessUnit {
+  if (line.categoryKind === 'packaging') return 'empaques';
+  return line.categoryKind === 'unknown' ? 'pendiente' : 'imprima';
+}
+
+function summarizeBusinessUnits(current: FinancialLine[], previous: FinancialLine[]): BusinessUnitSummary[] {
+  return (Object.keys(BUSINESS_UNIT_LABELS) as BusinessUnit[]).flatMap(unit => {
+    const rows = current.filter(line => businessUnit(line) === unit);
+    const comparison = previous.filter(line => businessUnit(line) === unit);
+    if (unit === 'pendiente' && !rows.length && !comparison.length) return [];
+    const { netSales, cost, profit, marginPercent, missingCostLines } = summarizeFinancialLines(rows);
+    const previousSales = roundCurrency(comparison.reduce((sum, row) => sum + row.netSales, 0));
+    return [{ unit, netSales, cost, profit, marginPercent, missingCostLines, previousSales }];
+  });
+}
+
 export function filterFinancialLines(lines: readonly FinancialLine[], filters: FinancialFilters): FinancialLine[] {
-  return lines.filter((line) => (filters.advisorId === undefined || line.advisorId === filters.advisorId)
+  return lines.filter((line) => (filters.unit === undefined || businessUnit(line) === filters.unit)
+    && (filters.advisorId === undefined || line.advisorId === filters.advisorId)
     && (filters.clientId === undefined || line.clientId === filters.clientId)
     && (filters.productId === undefined || line.productId === filters.productId)
     && (filters.invoiceId === undefined || line.invoiceId === filters.invoiceId));
@@ -383,6 +412,7 @@ export function buildFinancialReport(allLines: readonly FinancialLine[], range: 
   return {
     range, previousRange, comparisonMode: comparison.mode, filters: { ...filters, page }, currency: 'COP', generatedAt,
     totals: summarizeFinancialLines(current), previousTotals: summarizeFinancialLines(previous),
+    businessUnits: summarizeBusinessUnits(current, previous).filter(row => !filters.unit || row.unit === filters.unit),
     commissionBreakdown: summarizeRegularCommissions(current), packagingPayments: packagingPaymentSchedule(current, range),
     advisors: groupFinancialLines(current, 'advisor'), clients: groupFinancialLines(current, 'client'), products: groupFinancialLines(current, 'product'),
     costReview: {
