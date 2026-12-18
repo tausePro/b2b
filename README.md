@@ -138,10 +138,12 @@ La utilidad bruta de ventas equivale al margen firmado de Odoo (`margin_signed`)
 
 Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y utilidad 206.995.975,81, iguales a Odoo. De las 41 líneas con costo cero, 33 son servicios (7.123.920) y 8 mercancía por revisar (1.966.300). La respuesta de octubre pasó de 714.681 a 245.392 bytes.
 
-## Precios por cliente para asesoras (v2.14.56)
+## Productos y ventas por cliente
 
 - "Productos por cliente" (`/dashboard/productos-cliente`) también para asesoras, limitado a sus clientes asignados en Odoo (`res.partner.user_id` = su `odoo_user_id`; el buscador filtra y el detalle responde 403 si el cliente no es suyo; sin vendedor vinculado responde 409). Dirección y Super Admin ven todos.
-- Por producto: último precio unitario facturado (sin IVA, con descuento) con su fecha, y promedio ponderado del período (valor facturado / cantidad, sin notas crédito), con marca si el último subió o bajó más de 0,5 %. El Excel incluye ambos de referencia. Solo precio de venta: sin costo ni margen.
+- Por defecto consulta los últimos 12 meses. Atajos **Año a la fecha** (Bogotá) y **Año anterior**, o fechas personalizadas hasta dos años. La venta neta sin IVA de cada documento publicado se comprueba contra la suma de sus líneas (`-balance` en COP). El total con impuestos usa `amount_total_signed`. Las notas crédito restan en su fecha de emisión. El cambio mensual en pesos compara meses consecutivos del rango, incluidos los meses sin movimientos; los cortes parciales se identifican.
+- Por producto: cantidad y venta netas, último precio unitario efectivo sin IVA y promedio ponderado del período (solo facturas). **Ver historial por factura** abre las líneas, con fecha, número, nota crédito o factura, unidad, cantidad, precio y subtotal. No se exponen costos ni márgenes.
+- **Descargar Excel (.xlsx)** contiene Resumen mensual, Productos e Historial. El **PDF** incluye el resumen y los productos, con historial opcional. Ambos usan los datos de la consulta completa, no el filtro de la lupa, y se generan en el navegador sin modificar Odoo. **Archivos CSV para tarifas** conserva el archivo de trabajo y la plantilla para importar en Odoo.
 
 ## Analítica · Plataforma B2B con facturación en Odoo (v2.14.66)
 
