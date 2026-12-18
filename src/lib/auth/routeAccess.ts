@@ -45,6 +45,7 @@ const ROLE_PATH_PREFIXES: Record<UserRole, string[]> = {
     '/dashboard/leads',
     '/dashboard/compras',
     '/dashboard/cartera',
+    '/dashboard/pagos-clientes',
     '/dashboard/productos-cliente',
     '/dashboard/tablero-comercial',
     '/dashboard/liquidacion-plataforma',
@@ -68,6 +69,10 @@ const ROLE_PATH_PREFIXES: Record<UserRole, string[]> = {
   ],
   cartera: [
     '/dashboard/cartera',
+    '/dashboard/perfil',
+  ],
+  contabilidad: [
+    '/dashboard/pagos-clientes',
     '/dashboard/perfil',
   ],
 };

@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { readViewAsUiCookie, VIEW_AS_EXIT_PATH } from '@/lib/auth/viewAs';
 import type { User as SupabaseUser } from '@supabase/supabase-js';
-import { type User, type UserRole, ROLE_CONFIG } from '@/types';
+import { type User, type UserRole, ROLE_CONFIG, USER_ROLES } from '@/types';
 import {
   getActiveCompanyStorageKey,
   getDefaultSiteId,
@@ -30,16 +30,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 // Roles válidos del sistema. Se usa para filtrar valores no esperados que
 // pudieran venir de roles_extra (p.ej. después de cambiar el set de roles
 // permitidos sin limpiar la tabla).
-const VALID_ROLES: ReadonlySet<UserRole> = new Set([
-  'super_admin',
-  'comprador',
-  'aprobador',
-  'asesor',
-  'direccion',
-  'editor_contenido',
-  'compras',
-  'cartera',
-]);
+const VALID_ROLES: ReadonlySet<UserRole> = new Set(USER_ROLES);
 
 function normalizeRolesExtra(raw: unknown): UserRole[] {
   if (!Array.isArray(raw)) return [];

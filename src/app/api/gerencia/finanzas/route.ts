@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeApiRoles } from '@/lib/auth/apiRouteGuards';
-import { defaultFinancialRange, encodeFinancialReport, validateFinancialRange, type FinancialFilters } from '@/lib/gerencia/finanzas';
+import { defaultFinancialRange, encodeFinancialReport, isBusinessUnit, validateFinancialRange, type FinancialFilters } from '@/lib/gerencia/finanzas';
 import { FinancialDataError, getFinancialReport } from '@/lib/gerencia/finanzas.server';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +26,10 @@ export async function GET(request: NextRequest) {
     let range;
     try { range = validateFinancialRange(params.get('desde') ?? defaults.from, params.get('hasta') ?? defaults.to); }
     catch (error) { return json({ error: error instanceof Error ? error.message : 'Rango de fechas inválido.' }, 400); }
+    const unit = params.get('unidad');
+    if (unit !== null && !isBusinessUnit(unit)) return json({ error: 'La unidad de negocio no es válida.' }, 400);
     const filters: FinancialFilters = {
+      unit: unit ?? undefined,
       advisorId: params.get('asesora') === 'none' ? null : positiveId(params.get('asesora'), 'asesora'),
       clientId: positiveId(params.get('cliente'), 'cliente'), productId: positiveId(params.get('producto'), 'producto'),
       invoiceId: positiveId(params.get('factura'), 'factura'), page: positiveId(params.get('pagina'), 'página') ?? 1,
@@ -35,7 +38,9 @@ export async function GET(request: NextRequest) {
     if (params.has('pendientes_costo') && params.get('pendientes_costo') !== '1') {
       throw new FinancialDataError('El filtro de costos pendientes no es válido.', 400);
     }
-    const report = encodeFinancialReport(await getFinancialReport(auth.admin, range, filters));
+    const full = await getFinancialReport(auth.admin, range, filters);
+    if (params.get('vista') === 'unidades') return json(full.businessUnits);
+    const report = encodeFinancialReport(full);
     if (Buffer.byteLength(JSON.stringify(report)) > 3 * 1024 * 1024) {
       throw new FinancialDataError('El reporte es demasiado grande. Reduce el rango o selecciona una asesora o cliente.', 422);
     }

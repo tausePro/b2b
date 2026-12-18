@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildAdvisorLeadStats, buildLeadSummary, filterByOrigin, formatHours, formatTimeAgo, isLeadOverdue, leadAttribution, leadSource, MANUAL_LEAD_SOURCE, whatsappLink,
+  buildAdvisorLeadStats, buildLeadSummary, filterByOrigin, formatHours, formatTimeAgo, isImprimaWebLead, isLeadOverdue, leadAttribution, leadSource, MANUAL_LEAD_SOURCE, whatsappLink,
   type LeadTrackingInput,
 } from '../src/lib/leads/seguimiento';
+
+test('asignación web de Imprima: distingue la burbuja compartida, las tarjetas personales y la prospección', () => {
+  for (const source of ['contacto_formulario', 'contacto_whatsapp', 'whatsapp_bubble', 'catalogo_publico_cta', 'landing_hero']) {
+    assert.equal(isImprimaWebLead(source, 'imprima.com.co'), true);
+    assert.equal(isImprimaWebLead(source, 'empaques.imprima.com.co'), false);
+  }
+  for (const source of ['empaques_cotizacion', 'empaques_personalizados', 'contacto_comercial_carolina', MANUAL_LEAD_SOURCE]) {
+    assert.equal(isImprimaWebLead(source, 'imprima.com.co'), false);
+  }
+});
 
 test('leads: gestión por asesora y registro manual', () => {
   const now = Date.parse('2026-11-17T20:00:00Z');

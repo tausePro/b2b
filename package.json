@@ -23,6 +23,8 @@
     "@supabase/ssr": "^0.8.0",
     "@supabase/supabase-js": "^2.95.3",
     "clsx": "^2.1.1",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
     "lucide-react": "^0.563.0",
     "next": "16.1.6",
     "react": "19.2.3",
@@ -30,7 +32,8 @@
     "server-only": "0.0.1",
     "sharp": "0.34.5",
     "tailwind-merge": "^3.4.0",
-    "web-push": "3.6.7"
+    "web-push": "3.6.7",
+    "write-excel-file": "4.1.18"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

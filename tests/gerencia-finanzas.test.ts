@@ -388,6 +388,15 @@ test('margen menor al 10% en líneas reales: 0% en general, nota crédito, tóne
   assert.deepEqual(lineCommissionRule('packaging', 0, null), { kind: 'packaging', rate: 2 });
   assert.deepEqual(lineCommissionRule('generic_toner', 35000, null), { kind: 'generic_toner', rate: null });
   const lines = [general, refund, toner, packaging, packagingKeeps];
+  const range = { from: '2026-09-01', to: '2026-11-30' };
+  const consolidated = buildFinancialReport(lines, range, { page: 1 }, range.to);
+  const packagingOnly = buildFinancialReport(lines, range, { page: 1, unit: 'empaques' }, range.to);
+  const imprimaOnly = buildFinancialReport(lines, range, { page: 1, unit: 'imprima' }, range.to);
+  assert.deepEqual(packagingOnly.lines.map(row => row.id), [packaging.id, packagingKeeps.id]);
+  assert.equal(imprimaOnly.totals.creditNotes, refund.netSales);
+  assert.equal(packagingOnly.totals.netSales + imprimaOnly.totals.netSales, consolidated.totals.netSales);
+  assert.equal(consolidated.businessUnits.find(unit => unit.unit === 'empaques')?.profit, packaging.profit! + packagingKeeps.profit!);
+  assert.equal(packagingOnly.lowMarginLines?.[0].id, packaging.id);
   assert.deepEqual(summarizeRegularCommissions(lines).filter(row => row.lineCount).map(row => [row.kind, row.netSales, row.commission, row.lineCount]), [['very_low_margin', -2984868, 0, 4], ['packaging', 1975266, 39505.32, 1]]);
   assert.deepEqual(packagingPaymentSchedule(lines, { from: '2026-09-01', to: '2026-11-30' }).map(row => [row.advisorName, row.invoiceMonth, row.netSales, row.commission]), [['VANESA PATIÑO GALVIS', '2026-09', 1975266, 39505.32]]);
   // Comisión de administrador (0,01%): Empaques no comisiona aunque su margen sea alto; menor al 10% no paga; servicios con costo cero pagan completo.

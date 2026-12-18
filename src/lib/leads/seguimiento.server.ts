@@ -12,6 +12,21 @@ const admin = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.
 let trackingCache: { value: boolean; expires: number } | null = null;
 const fullName = (row: { nombre?: string | null; apellido?: string | null } | null | undefined) => [row?.nombre, row?.apellido].filter(Boolean).join(' ').trim() || null;
 
+// Perfil de Estefanía Londoño en el portal, no el vendedor de Odoo ni un campo del formulario.
+const IMPRIMA_WEB_ADVISOR_ID = 'c1686890-92eb-41ff-9b66-6572edf0590e';
+
+export async function getImprimaWebAdvisor(): Promise<LeadAdvisor | null> {
+  try {
+    if (!await leadTrackingEnabled()) return null;
+    const advisor = (await loadLeadAdvisors()).find(row => row.id === IMPRIMA_WEB_ADVISOR_ID);
+    if (advisor) return advisor;
+  } catch {
+    // Un fallo de seguimiento no debe impedir que llegue la solicitud.
+  }
+  console.warn('[leads] No se confirmó la asesora web activa. La solicitud quedará sin asignar.');
+  return null;
+}
+
 /** ¿Está aplicada la migración 056? (columnas de seguimiento y tabla de eventos). */
 export async function leadTrackingEnabled(): Promise<boolean> {
   if (trackingCache && trackingCache.expires > Date.now()) return trackingCache.value;
@@ -93,7 +108,7 @@ export async function loadLatestNotes(leadIds: readonly string[]): Promise<Map<s
   return notes;
 }
 
-export async function recordLeadEvents(rows: { lead_id: string; tipo: 'nota' | 'estado' | 'asignacion'; detalle: string; usuario_id: string }[]) {
+export async function recordLeadEvents(rows: { lead_id: string; tipo: 'nota' | 'estado' | 'asignacion'; detalle: string; usuario_id: string | null }[]) {
   if (rows.length === 0) return;
   const { error } = await admin().from('lead_eventos').insert(rows);
   if (error) throw new Error(error.message);
