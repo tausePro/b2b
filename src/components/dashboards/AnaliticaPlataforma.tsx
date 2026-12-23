@@ -8,6 +8,7 @@ import { formatMoney, formatMoneyShort } from '@/lib/gerencia/formato';
 import { PERIOD_PRESETS, presetRange, type PeriodPreset } from '@/lib/gerencia/periodos';
 import type { PlatformAnalytics } from '@/lib/plataforma/analitica';
 import { cn } from '@/lib/utils';
+import ExcelGerencia from './ExcelGerencia';
 
 const card = 'rounded-2xl border border-border bg-white p-5';
 const dateLabel = (date: string) => new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
@@ -73,6 +74,9 @@ export default function AnaliticaPlataforma() {
       {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Consultando la plataforma y Odoo…</p>}
       {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
       {data && <>
+        {(preset !== 'personalizado' || (custom.from === applied.from && custom.to === applied.to)) &&
+          <ExcelGerencia key={key} name={`Plataforma_B2B_${applied.from}_${applied.to}`}
+            source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildPlatformExcel(data) }} />}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard title="Facturado en Odoo desde la plataforma" value={formatMoney(data.invoiced.portal)} subtitle="Facturas de pedidos del portal, sin IVA y menos notas crédito" trend={trend(change(data.invoiced.portal, data.invoiced.previousPortal))} icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Participación en las ventas" value={percent(data.invoiced.sharePercent)} subtitle={`De ${formatMoneyShort(data.invoiced.total)} facturados en Odoo · período anterior ${percent(data.invoiced.previousSharePercent)}`} icon={<Percent className="h-5 w-5" aria-hidden="true" />} />
@@ -134,7 +138,7 @@ export default function AnaliticaPlataforma() {
           <section aria-labelledby="plataforma-empresas" className={card}>
             <h3 id="plataforma-empresas" className="font-semibold">Empresas con más pedidos en el portal</h3>
             <ol className="mt-3 space-y-2">
-              {data.orders.topCompanies.map((company, index) => (
+              {data.orders.topCompanies.slice(0, 10).map((company, index) => (
                 <li key={company.id} className="flex items-center gap-3 text-sm">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-[#5c7004]">{index + 1}</span>
                   <span className="min-w-0 flex-1"><span className="block truncate font-medium">{company.name}</span><span className="text-xs text-muted">{company.count} {company.count === 1 ? 'pedido' : 'pedidos'}</span></span>
@@ -147,7 +151,7 @@ export default function AnaliticaPlataforma() {
           <section aria-labelledby="plataforma-clientes" className={card}>
             <h3 id="plataforma-clientes" className="font-semibold">Clientes con más facturado desde la plataforma</h3>
             <ol className="mt-3 space-y-2">
-              {data.invoiced.topClients.map((client, index) => (
+              {data.invoiced.topClients.slice(0, 10).map((client, index) => (
                 <li key={client.partnerId ?? client.name} className="flex items-center gap-3 text-sm">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-[#5c7004]">{index + 1}</span>
                   <span className="min-w-0 flex-1 truncate font-medium">{client.name}</span>

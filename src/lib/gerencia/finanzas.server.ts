@@ -373,9 +373,9 @@ export async function loadFinancialDataset(admin: SupabaseClient, range: Financi
   }
 }
 
-export async function getFinancialReport(admin: SupabaseClient, range: FinancialRange, filters: FinancialFilters, useCache = true) {
+export async function getFinancialReport(admin: SupabaseClient, range: FinancialRange, filters: FinancialFilters, useCache = true, detail: 'page' | 'all' = 'page') {
   const dataset = await loadFinancialDataset(admin, range, useCache, filters);
-  const report = buildFinancialReport(dataset.lines, range, filters, dataset.generatedAt, dataset.warnings);
+  const report = buildFinancialReport(dataset.lines, range, filters, dataset.generatedAt, dataset.warnings, detail);
   report.company = dataset.company;
   report.selectedAdvisor = filters.advisorId === undefined || filters.advisorId === null ? null : dataset.advisors.find((advisor) => advisor.id === filters.advisorId) ?? null;
   if (filters.advisorId === undefined && filters.clientId === undefined && filters.productId === undefined && filters.invoiceId === undefined) {

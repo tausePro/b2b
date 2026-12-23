@@ -35,6 +35,8 @@ import { EXCLUDED_WRITTEN_OFF_MOVES, loadOpenBalanceDataset } from '../src/lib/g
 import { getProductPurchaseHistory } from '../src/lib/compras/historial.server';
 import { getCustomerProducts } from '../src/lib/gerencia/productosCliente.server';
 import { loadExecutiveSummary } from '../src/lib/gerencia/resumen.server';
+import { buildFinancialExcel, buildBalanceExcel } from '../src/lib/informes/gerenciaExcel';
+import { exportControl } from '../src/lib/informes/descargaGerencia';
 import { nextCommissionMonth, type RegularCommissionBreakdown } from '../src/lib/comisiones/habitual';
 import { getRegularCommissionReport, resolveRegularCommissionScope } from '../src/lib/comisiones/habitual.server';
 import type { AuthorizedApiContext, ApiActorRole } from '../src/lib/auth/apiRouteGuards';
@@ -628,6 +630,10 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       assert.deepEqual(allPages.map((line) => line.id), ordered.map((line) => line.id));
       assert.equal(new Set(allPages.map((line) => line.id)).size, current.length);
       assert.equal(report.pagination.total, current.length);
+      const download = buildFinancialReport(dataset.lines, range, { page: report.pagination.totalPages }, dataset.generatedAt, [], 'all');
+      assert.deepEqual(download.lines, allPages);
+      assert.equal(exportControl(download), exportControl(report));
+      if (report.pagination.totalPages > 1) assert.throws(() => buildFinancialExcel(report), /Faltan líneas/);
       const beyond = buildFinancialReport(dataset.lines, range, { page: report.pagination.totalPages + 1 }, dataset.generatedAt);
       assert.equal(beyond.pagination.page, report.pagination.totalPages);
       assert.throws(() => buildFinancialReport([...dataset.lines, dataset.lines[0]], range, { page: 1 }, dataset.generatedAt), /duplicada/);
@@ -642,6 +648,9 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       const zeroCost = review.filter(line => line.cost === 0);
       const services = current.filter(line => line.cost === 0 && line.netSales !== 0 && line.isService);
       assert.equal(pending.pagination.total, review.length);
+      const exportPending = buildFinancialReport(dataset.lines, range, { page: 1, onlyMissingCost: true }, dataset.generatedAt, [], 'all');
+      assert.deepEqual(new Set(exportPending.lines.map(l => l.id)), new Set(review.map(l => l.id)));
+      assert.deepEqual(exportPending.totals, report.totals);
       assert.equal(report.costReview.zeroCostGoodsLines, zeroCost.length);
       assert.equal(report.costReview.zeroCostGoodsInvoices, new Set(zeroCost.map(line => line.invoiceId)).size);
       assert.equal(report.costReview.zeroCostGoodsSales, roundCurrency(zeroCost.reduce((total, line) => total + line.netSales, 0)));
@@ -842,8 +851,13 @@ test('Cartera: los saldos actuales concilian con partidas reales de Odoo y conse
     assert.ok(line.date <= dataset.asOfDate);
   }
   const report = buildOpenBalanceReport(dataset.lines, dataset.asOfDate, dataset.generatedAt, { side: 'receivable', status: 'all', search: '', page: 1 });
+  if (report.pagination.totalPages > 1) assert.throws(() => buildBalanceExcel(report), /Faltan líneas/);
   for (const [side, accountType] of [['receivable', 'asset_receivable'], ['payable', 'liability_payable']] as const) {
     const rows = raw.filter(line => line.account_type === accountType);
+    const download = buildOpenBalanceReport(dataset.lines, dataset.asOfDate, dataset.generatedAt, { side, status: 'all', search: '', page: 1 }, dataset.company, { detail: 'all' });
+    assert.equal(download.lines.length, rows.length);
+    assert.ok(download.lines.every(line => line.side === side));
+    assert.equal(download.filteredBalance, report[side].balance);
     const values = rows.map(line => roundCurrency(numeric(line.amount_residual) * (side === 'payable' ? -1 : 1)));
     assert.equal(report[side].balance, roundCurrency(values.reduce((sum, value) => sum + value, 0)));
     assert.ok(rows.every(line => relationId(line.company_id) === company.id));

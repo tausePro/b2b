@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import PedidosPorFacturar from '@/components/dashboards/PedidosPorFacturar';
 import ResumenPeriodo from '@/components/dashboards/ResumenPeriodo';
+import ExcelGerencia from '@/components/dashboards/ExcelGerencia';
 import { DesgloseEjecutivo } from '@/components/dashboards/UnidadesNegocio';
 import { presetRange } from '@/lib/gerencia/periodos';
 import { buildPeriodKpis, percentChange, type ExecutiveSummary, type KpiPeriod, type PeriodKpi } from '@/lib/gerencia/resumen';
@@ -92,6 +93,7 @@ export default function ResumenEjecutivo() {
   const year = data?.asOfDate.slice(0, 4);
   const kpis = data ? buildPeriodKpis(data.months, month => formatMonthShort(month, year)) : [];
   const kpi = kpis.find(entry => entry.period === period);
+  const selectedRange = data && presetRange(period, data.asOfDate);
 
   const onCarouselScroll = () => {
     const element = carousel.current;
@@ -183,6 +185,8 @@ export default function ResumenEjecutivo() {
       {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
 
       {data && kpi && <>
+        {!custom && !customOpen && selectedRange && <ExcelGerencia key={period} name={`Resumen_${selectedRange.from}_${selectedRange.to}`}
+          source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildExecutiveExcel(data, kpi, selectedRange) }} />}
         {custom ? <ResumenPeriodo from={custom.from} to={custom.to} /> : <div>
           <h2 className="sr-only">Indicadores · {PERIODS.find(option => option.value === period)?.label}</h2>
           <div ref={carousel} onScroll={onCarouselScroll} className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:scroll-px-0 md:px-0 xl:grid-cols-4">
@@ -212,7 +216,7 @@ export default function ResumenEjecutivo() {
             {[0, 1, 2, 3].map(index => <span key={index} className={cn('h-1.5 rounded-full transition-all', index === slide ? 'w-5 bg-primary' : 'w-1.5 bg-border')} />)}
           </div>
         </div>}
-        {!custom && <DesgloseEjecutivo range={presetRange(period, data.asOfDate)} refresh={refresh} />}
+        {!custom && selectedRange && <DesgloseEjecutivo range={selectedRange} refresh={refresh} />}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {!custom && <figure className={cn(card, 'order-2 p-5 lg:order-1 lg:col-span-2')}>

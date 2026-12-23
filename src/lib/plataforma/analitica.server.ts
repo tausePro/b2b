@@ -94,14 +94,14 @@ export async function getPlatformAnalytics(admin: SupabaseClient, range: Financi
     range, previousRange, generatedAt: new Date().toISOString(),
     orders: {
       ...summarizeOrders(orders, range), previous: summarizeOrders(orders, previousRange), pendingApproval, withoutOdoo,
-      topCompanies: topOrderCompanies(orders, range, names),
+      topCompanies: topOrderCompanies(orders, range, names, companyIds.length),
     },
     invoiced: {
       portal: portalTotal, total, sharePercent: sharePercent(portalTotal, total),
       previousPortal, previousTotal, previousSharePercent: sharePercent(previousPortal, previousTotal),
       topClients: portalClients
         .map((row) => ({ partnerId: relationId(row.partner_id), name: relationName(row.partner_id) ?? 'Cliente sin identificar', net: lineSales([row]) }))
-        .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name, 'es')).slice(0, 10),
+        .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name, 'es')),
     },
     monthly: buildPlatformMonths(months, orders, byMonth(portalMonths, lineSales), byMonth(totalMonths, moveSales), range.to),
     warnings,

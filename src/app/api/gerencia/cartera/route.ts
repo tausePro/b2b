@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authorizeApiRoles } from '@/lib/auth/apiRouteGuards';
 import { FinancialDataError } from '@/lib/gerencia/finanzas.server';
 import { getOpenBalanceReport } from '@/lib/gerencia/cartera.server';
+import { excelResponse } from '@/lib/informes/descargaGerencia';
 import { OPEN_BALANCE_ROLES, receivableOnlyReport, type BalanceStatus, type OpenBalanceFilters } from '@/lib/gerencia/cartera';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,13 @@ export async function GET(request: NextRequest) {
       side: type === 'cobrar' ? 'receivable' : 'payable', status: status as BalanceStatus, search, page: Number(page),
     };
     if (!fullAccess && filters.side !== 'receivable') return json({ error: 'Tu rol consulta solo cuentas por cobrar.' }, 403);
-    const fullReport = await getOpenBalanceReport(filters);
+    const excel = params.get('vista') === 'excel';
+    if (excel && !fullAccess) return json({ error: 'La descarga gerencial requiere acceso de Dirección.' }, 403);
+    const fullReport = await getOpenBalanceReport(filters, excel ? 'all' : 'page');
+    if (excel) {
+      const { buildBalanceExcel } = await import('@/lib/informes/gerenciaExcel');
+      return excelResponse(await buildBalanceExcel(fullReport), `Cartera_${type}_${fullReport.asOfDate}`, fullReport);
+    }
     const report = fullAccess ? fullReport : receivableOnlyReport(fullReport);
     if (Buffer.byteLength(JSON.stringify(report)) > 3 * 1024 * 1024) {
       throw new FinancialDataError('La respuesta de cartera excede el límite de tamaño. No se muestran saldos incompletos.', 422);

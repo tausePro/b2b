@@ -123,6 +123,9 @@ La tasa depende de la categoría de cada línea, también para las ventas de Van
 
 ## Utilidad bruta en Gerencia
 
+- **Descargas de Gerencia** (Dirección y Super Admin): Excel en Resumen ejecutivo, períodos personalizados, Rentabilidad (incluidas las unidades y el detalle por asesora), Analítica de ventas y Cartera. En Plataforma B2B se exportan todas las empresas con pedidos y todos los clientes facturados desde el portal, no solo los diez primeros de cada lista. No sumar facturación a pedidos.
+- Rentabilidad y Cartera solicitan `vista=excel` al mismo API protegido con los filtros aplicados. Se genera el detalle completo de una sola lectura y se comprueban conteos y totales contra la consulta visible. El filtro de costos por revisar solo restringe el detalle. Cartera descarga únicamente el lado seleccionado y usa saldos al corte actual. El resto de los libros se genera localmente con la consulta ya autorizada. No se almacenan archivos en el portal.
+
 - **Unidades de negocio**: Resumen ejecutivo (desplegable para los atajos de período), Analítica de ventas y Rentabilidad separan Imprima sin Empaques y Empaques por línea, incluso en facturas mixtas. La unidad depende de la rama Odoo 132, no del sitio, la asesora ni la comisión. Una categoría desconocida queda sin clasificar. Se conservan las notas crédito con su signo y los costos sin verificar dejan la utilidad pendiente.
 - `GET /api/gerencia/finanzas` admite `unidad=imprima|empaques|pendiente` y `vista=unidades` para consultar solo el desglose. Sin unidad se mantiene el consolidado. Aplicar el filtro tras conciliar las facturas enteras y antes de comparar, agrupar y paginar. Los conteos de clientes y facturas por unidad no necesariamente son aditivos.
 
