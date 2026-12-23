@@ -5,6 +5,7 @@ import { formatDateTimeBogota } from '@/lib/gerencia/formato';
 import type { InvoiceSettlement } from '@/lib/gerencia/pagos';
 import { preparePayment, type PaymentInput } from '@/lib/gerencia/preparacionPagos';
 import { applied, type PaymentReview } from '@/lib/gerencia/revisionPagos';
+export { downloadBlob as downloadReview } from './downloadBlob';
 
 const cop = (value: number | null) => value === null ? null : { value, format: '"$" #,##0.00;[Red]-"$" #,##0.00;0' };
 const warning = 'Solo revisión · No importar en Odoo';
@@ -69,7 +70,9 @@ export function buildPaymentExcel(pdf: Remittance, review: PaymentReview, input:
     ['Renta', cop(plan.income)], ['ReteIVA', cop(plan.vat)], ['ReteICA', cop(plan.ica)],
     ['Recibos de retención', count], ['Retenciones propuestas', cop(retained)], ['Ingreso confirmado', cop(received)],
     ['Banco', bank], ['Cruces previstos', crossings], ['Diferencia', cop(plan.difference)],
-    ['Control', 'Revisar las retenciones antes del recibo de caja. No concilia el banco.'],
+    ['Antes del registro', 'Verificar el ingreso y descartar recibos pendientes de aplicar.'],
+    ['Orden de revisión', 'Primero las retenciones y después el único recibo de caja.'],
+    ['Después del registro manual', 'Consultar cruces y saldos en Odoo. No concilia el banco.'],
   ]);
   const invoices = table('Por factura',
     ['Factura', 'Fecha PDF', 'Fecha Odoo', 'Saldo Odoo', 'Base sin IVA', 'IVA Odoo', 'Base RTF propia', 'RTF en factura',
@@ -81,23 +84,14 @@ export function buildPaymentExcel(pdf: Remittance, review: PaymentReview, input:
         cop(r.ownBase), r.input.income !== 'none' ? r.input.destination : null, cop(r.income), cop(r.vat), cop(r.ica), cop(line.retained),
         cop(r.retained), cop(line.paid), cop(r.projected), r.input.ica ? r.input.site : null, r.input.ica ? r.input.municipality : null, r.input.reason];
     }));
-  const taxes = table('Retenciones', ['Factura de aplicación', 'Concepto', 'Base sujeta', 'Tarifa', 'Cálculo', 'Ajuste', 'Importe', 'Memo sugerido', 'Motivo del ajuste'],
-    [24, 29, 20, 15, 18, 15, 19, 58, 48], rows.flatMap(r => r.receipts.map(t =>
-      [r.row.line.reference, t.journal, cop(t.base), t.rate, cop(t.calculated), cop(t.adjustment), cop(t.total), t.memo, t.adjustment ? r.input.reason : null])));
+  const taxes = table('Retenciones', ['Factura de aplicación', 'Concepto', 'Base sujeta', 'Tarifa', 'Cálculo', 'Ajuste', 'Importe', 'Memo sugerido', 'Motivo del ajuste', 'Sede ICA', 'Municipio ICA'],
+    [24, 29, 20, 15, 18, 15, 19, 58, 48, 28, 25], rows.flatMap(r => r.receipts.map(t =>
+      [r.row.line.reference, t.journal, cop(t.base), t.rate, cop(t.calculated), cop(t.adjustment), cop(t.total), t.memo, t.adjustment ? r.input.reason : null,
+        t.journal === 'Rete ICA' ? r.input.site : null, t.journal === 'Rete ICA' ? r.input.municipality : null])));
   const receipt: Sheet<FileContent> = {
     sheet: 'Recibo de caja', columns: columns([28, 86]),
     data: [title(warning), ['Fecha contable', date], ['Banco', bank], ['Ingreso único', cop(received)], ['Memo sugerido', { value: bankMemo, wrap: true }],
       [], title('Distribución del ingreso por factura'), ...rows.filter(r => r.row.line.paid > 0).map(r => [r.row.line.reference, cop(r.row.line.paid)])],
   };
   return writeExcelFile([report, invoices, ...(count ? [taxes] : []), receipt], { worker: false }).toBlob();
-}
-
-export function downloadReview(blob: Blob, name: string) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
