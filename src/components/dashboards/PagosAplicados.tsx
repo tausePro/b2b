@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { invoiceReferences, PAYMENT_LOOKUP_LIMIT, type SettlementReport } from '@/lib/gerencia/pagos';
+import { HistoryDownload } from './PreparacionPagos';
 
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
@@ -47,11 +48,12 @@ export default function PagosAplicados({ expanded = false }: { expanded?: boolea
         {!!report.unmatched.length && <p role="alert" className="text-amber-800">Sin factura publicada: {report.unmatched.join(', ')}. No se incluyen en los totales.</p>}
         <p role="status">{report.invoices.length} facturas encontradas. Los cruces corresponden a todo el historial de la factura, no necesariamente a una sola remesa.</p>
         <ul className="flex flex-wrap gap-3">{report.journals.map(row => <li key={row.name} className="rounded-lg bg-background-light px-3 py-2">{row.name} · {row.count} cruces · <strong>{money.format(row.amount)}</strong></li>)}</ul>
+        {!!report.invoices.length && !report.unmatched.length && <HistoryDownload invoices={report.invoices} />}
         {report.invoices.map(invoice => <details key={invoice.reference} className="border-t border-border pt-3">
           <summary className="cursor-pointer"><strong>{invoice.reference}</strong> · {invoice.client} · {money.format(invoice.total)} · Saldo: {money.format(invoice.residual)}</summary>
           {invoice.applications.length === 0 && <p className="mt-2 text-muted">Sin cruces registrados.</p>}
           {invoice.applications.map((part, index) => <div key={index} className="mt-2 flex flex-wrap justify-between gap-2 pl-4">
-            <span>{part.date} · {part.journal}</span><span className="tabular-nums">{money.format(part.amount)}</span>
+            <span>{part.date} · {part.journal}{part.entry && ` · ${part.entry}`}</span><span className="tabular-nums">{money.format(part.amount)}</span>
           </div>)}
         </details>)}
       </div>}

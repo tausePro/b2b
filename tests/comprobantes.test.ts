@@ -3,6 +3,7 @@ import test from 'node:test';
 import { parseRemittance } from '../src/lib/gerencia/comprobante';
 import { reviewRemittance } from '../src/lib/gerencia/revisionPagos';
 import type { InvoiceSettlement } from '../src/lib/gerencia/pagos';
+import { preparationMode } from '../src/lib/gerencia/preparacionPagos';
 
 // Renglones del CES sin cuenta, teléfono ni correo.
 const ces = [
@@ -44,6 +45,7 @@ test('cruce parcial: una factura sin coincidencia no tiene saldo cero ni se comp
     basis: { clientId: 956, nit: '890984002', base: 352400, vat: 66956, concept: 'goods', date: '2026-10-14', deliveryCity: 'MEDELLIN', paymentState: 'in_payment' },
   };
   const result = reviewRemittance(pdf, { invoices: [invoice], journals: [], unmatched: pdf.lines.slice(1).map(line => line.reference) });
+  assert.equal(preparationMode(result), 'blocked');
   assert.deepEqual([result.matched, result.closed, result.gross, result.history.retained], [1, 1, 419356, 0]);
   assert.equal(result.rows[0].differentAllocation, true);
   assert.equal(result.rows[0].blocked, true);
