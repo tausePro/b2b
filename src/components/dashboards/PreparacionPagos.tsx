@@ -5,15 +5,15 @@ import { FileSpreadsheet } from 'lucide-react';
 import { RemittanceError, type Remittance } from '@/lib/gerencia/comprobante';
 import type { InvoiceSettlement } from '@/lib/gerencia/pagos';
 import {
-  banks, groupCandidates, groupIncome, icaLocationTargets, initialPayment, preparePayment, preparationMode,
+  banks, groupCandidates, groupIncome, icaLocationTargets, initialPayment, preparePayment, preparationMode, sharedIcaRows,
   type Income, type PaymentInput, type PaymentPlan, type TaxInput,
 } from '@/lib/gerencia/preparacionPagos';
 import type { PaymentReview } from '@/lib/gerencia/revisionPagos';
 
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const cop = (n: number | null) => n === null ? 'Pendiente' : money.format(n);
-const field = 'mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-border bg-white px-2 text-base';
-const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-white px-3 py-2 font-medium disabled:opacity-50';
+const field = 'mt-1 block min-h-12 w-full min-w-0 rounded-lg border border-border bg-white px-2 text-base';
+const button = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-border bg-white px-3 py-2 font-medium disabled:opacity-50';
 
 export function HistoryDownload({ invoices, pdf }: { invoices: InvoiceSettlement[]; pdf?: Remittance }) {
   const [busy, setBusy] = useState(false);
@@ -51,6 +51,31 @@ function DecimalField({ label, value, change, signed }: { label: string; value: 
 type LinePlan = PaymentPlan['rows'][number];
 type Update = (change: Partial<TaxInput>) => void;
 
+function SharedIca({ rows, apply }: { rows: LinePlan[]; apply: (site: string, municipality: string) => void }) {
+  const [site, setSite] = useState('');
+  const [municipality, setMunicipality] = useState('');
+  const cities = [...new Set(rows.map(r => r.row.invoice?.basis?.deliveryCity ?? 'sin dato'))];
+  return (
+    <fieldset className="min-w-0 space-y-2 rounded-lg bg-background-light p-3">
+      <legend className="font-semibold">ReteICA · Sede y municipio pendientes</legend>
+      <p>Tarifa sugerida por el PDF: <strong>{rows[0].input.perThousand} ‰</strong> en {rows.map(r => r.row.line.reference).join(', ')}.</p>
+      <p>Entrega en Odoo: {cities.join(', ')}. La ciudad de entrega no determina el municipio de la retención ni la tarifa.</p>
+      <p>Confirma estos datos con el soporte de retención o con el cliente. Si varían, abre cada factura y completa su ReteICA por separado.</p>
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="min-w-0">Sede del cliente
+          <input name="sede_comun" autoComplete="off" className={field} value={site} maxLength={120} onChange={e => setSite(e.target.value)} />
+        </label>
+        <label className="min-w-0">Municipio de la retención
+          <input name="municipio_comun" autoComplete="off" className={field} value={municipality} maxLength={100} onChange={e => setMunicipality(e.target.value)} />
+        </label>
+        <button type="button" className={button} disabled={!site.trim() || !municipality.trim()} onClick={() => apply(site.trim(), municipality.trim())}>
+          Usar esta ubicación en las {rows.length} facturas
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
 function InvoiceInputs({ item, review, update, targets, copyLocation }: {
   item: LinePlan; review: PaymentReview; update: Update; targets: string[]; copyLocation: () => void;
 }) {
@@ -62,10 +87,11 @@ function InvoiceInputs({ item, review, update, targets, copyLocation }: {
   const adjustment = !!(input.incomeAdjustment || input.vatAdjustment || input.icaAdjustment);
   const grid = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
   return (
-    <details className="border-t border-border py-2">
+    <details id={`preparar-${line.reference}`} className="border-t border-border py-2">
       <summary className="cursor-pointer py-2">
         <strong>{line.reference}</strong> · Pago {cop(line.paid)} · Retenciones {cop(item.retained)} · Saldo proyectado {cop(projected)}
         {input.ica && <span> · ReteICA {cop(item.ica)}{item.icaFromPdf ? ' del PDF' : item.ica > 0 && ` (${input.perThousand} ‰)`}</span>}
+        {input.ica && !item.missingIcaLocation && <span className="break-words"> · {input.site} / {input.municipality}</span>}
         {issues.length > 0 && <span className="ml-2 font-medium text-amber-900">
           {item.icaFromPdf ? 'Falta tarifa' : item.missingIcaLocation ? 'Falta sede o municipio' : 'Revisar'}
         </span>}
@@ -122,8 +148,8 @@ function InvoiceInputs({ item, review, update, targets, copyLocation }: {
             {row.reference?.icaRate && <p>El ICA del PDF ({cop(line.breakdown!.ica)}) equivale al <strong>{String(row.reference.icaRate).replace('.', ',')} ‰</strong> de la base de Odoo. Verifica la tarifa sugerida para esta factura.</p>}
             <p>Entrega en Odoo: {basis.deliveryCity ?? 'sin dato'}. Confirma la sede y el municipio aplicable; la dirección no fija la tarifa.</p>
             <div className={grid}>
-              <label>Sede<input className={field} value={input.site} maxLength={120} onChange={e => update({ site: e.target.value })} /></label>
-              <label>Municipio<input className={field} value={input.municipality} maxLength={100} onChange={e => update({ municipality: e.target.value })} /></label>
+              <label>Sede del cliente<input name={`sede_${line.reference}`} autoComplete="off" className={field} required value={input.site} maxLength={120} onChange={e => update({ site: e.target.value })} /></label>
+              <label>Municipio de la retención<input name={`municipio_${line.reference}`} autoComplete="off" className={field} required value={input.municipality} maxLength={100} onChange={e => update({ municipality: e.target.value })} /></label>
               <DecimalField label="Tarifa por mil (‰)" value={input.perThousand} change={perThousand => update({ perThousand })} />
               <DecimalField label="Base sujeta a ICA" value={input.icaBase} change={icaBase => update({ icaBase })} />
             </div>
@@ -155,56 +181,99 @@ function InvoiceInputs({ item, review, update, targets, copyLocation }: {
   );
 }
 
-type Props = { pdf: Remittance; review: PaymentReview; refresh: (signal: AbortSignal) => Promise<PaymentReview> };
+type Props = {
+  pdf: Remittance;
+  review: PaymentReview;
+  refresh: (signal: AbortSignal) => Promise<PaymentReview>;
+  onUpdate: (result: PaymentReview) => void;
+};
 
-function PreparationForm({ pdf, review, refresh }: Props) {
+function PreparationForm({ pdf, review, refresh, onUpdate }: Props) {
   const [input, setInput] = useState(() => initialPayment(pdf, review));
   const [confirmed, setConfirmed] = useState(false);
   const [filteredRefs, setFilteredRefs] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'export' | 'check' | null>(null);
+  const [exported, setExported] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const plan = preparePayment(pdf, review, input)!;
+  const shared = sharedIcaRows(plan);
+  const missing = plan.rows.find(r => r.missingIcaLocation);
   // Conservar la fila mientras se escribe la justificación, incluso si ya cuadra.
   const visible = filteredRefs ? plan.rows.filter(r => filteredRefs.includes(r.row.line.reference) || r.issues.length || r.projected !== 0) : plan.rows;
   function change(patch: Partial<PaymentInput>) {
     setInput({ ...input, ...patch });
     setConfirmed(false);
     setError('');
+    setExported(false);
+    setNotice('');
   }
-  async function download() {
-    if (!confirmed || !plan.balanced || busy) return;
+  function applyLocation(refs: string[], site: string, municipality: string) {
+    const items = { ...input.items };
+    for (const ref of refs) items[ref] = { ...items[ref], site, municipality };
+    change({ items });
+    setNotice(`Ubicación aplicada a ${refs.join(', ')}. Puedes corregirla abriendo cada factura.`);
+  }
+  function focusLocation(row: LinePlan) {
+    const ref = row.row.line.reference;
+    const details = document.getElementById(`preparar-${ref}`);
+    if (!(details instanceof HTMLDetailsElement)) return;
+    const name = row.input.site.trim() ? 'municipio' : 'sede';
+    if (!shared.length) details.open = true;
+    const control = shared.length ? document.querySelector<HTMLInputElement>('[name="sede_comun"]')
+      : details.querySelector<HTMLInputElement>(`[name="${name}_${ref}"]`);
+    control?.scrollIntoView({ block: 'center' });
+    control?.focus({ preventScroll: true });
+  }
+  async function verify(action: 'export' | 'check') {
+    if (busy || (action === 'export' && (!confirmed || !plan.balanced))) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
+    setBusy(action);
+    setNotice('');
     setError('');
     try {
       const fresh = await refresh(controller.signal);
-      if (preparationMode(fresh) !== 'open' || fresh.rows.some((r, i) =>
+      if (controller.signal.aborted) return;
+      if (preparationMode(fresh) !== 'open') {
+        onUpdate(fresh);
+        return;
+      }
+      if (fresh.rows.some((r, i) =>
         JSON.stringify(r.invoice?.basis) !== JSON.stringify(review.rows[i].invoice?.basis))) {
-        throw new RemittanceError('Odoo cambió desde la consulta. No se descargó la propuesta. Vuelve a cargar el PDF para verificar los saldos.');
+        setExported(false);
+        throw new RemittanceError('Los datos de las facturas cambiaron. No uses la propuesta anterior. Vuelve a cargar el PDF.');
+      }
+      if (action === 'check') {
+        setNotice('Las facturas siguen abiertas sin cruces. Antes de registrar algo, comprueba si hay recibos pendientes de aplicar en Odoo.');
+        return;
       }
       const { buildPaymentExcel, downloadReview } = await import('@/lib/informes/pagosExcel');
       const blob = await buildPaymentExcel(pdf, fresh, input);
-      if (!controller.signal.aborted) downloadReview(blob, `Revision_${pdf.voucher}_${input.date}.xlsx`);
+      if (!controller.signal.aborted) {
+        downloadReview(blob, `Revision_${pdf.voucher}_${input.date}.xlsx`);
+        setExported(true);
+        setConfirmed(false);
+      }
     } catch (err) {
       if (!controller.signal.aborted) {
         setConfirmed(false);
         setError(err instanceof RemittanceError ? err.message : 'No se pudo verificar Odoo o generar el Excel. No se registró ningún pago.');
       }
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setBusy(null);
     }
   }
   return (
-    <form aria-label="Preparación contable" onSubmit={e => { e.preventDefault(); void download(); }}>
-      <fieldset disabled={busy} className="mt-3 min-w-0 space-y-4">
+    <form aria-label="Preparación contable" onSubmit={e => { e.preventDefault(); void verify('export'); }}>
+      <fieldset disabled={!!busy} className="mt-3 min-w-0 space-y-4">
         <legend className="font-semibold">1. Revisar las retenciones</legend>
         <p>Las opciones iniciales son sugerencias, no una liquidación fiscal. Verifica bases mínimas y excepciones. Escribe los importes sin separadores de miles. Los cambios solo duran mientras tengas esta revisión abierta.</p>
-        {plan.rows.some(r => r.missingIcaLocation) && <p className="text-amber-900">
-          Abre una factura con ReteICA y confirma la sede, el municipio y la tarifa. Si la ubicación es la misma, puedes copiarla a las facturas indicadas.
-        </p>}
+        {shared.length > 0 && <SharedIca rows={shared} key={shared.map(r => r.row.line.reference).join(',')}
+          apply={(site, municipality) => applyLocation(shared.map(r => r.row.line.reference), site, municipality)} />}
+        {missing && !shared.length && <p className="text-amber-900">Confirma la sede y el municipio de ReteICA con el soporte de retención o con el cliente. La dirección de entrega no los determina.</p>}
         {review.accumulations.map(group => {
           const targets = review.rows.filter(row => group.references.includes(row.line.reference) && row.line.breakdown?.income === group.income);
           if (targets.length !== 1) return null;
@@ -220,12 +289,8 @@ function PreparationForm({ pdf, review, refresh }: Props) {
         <div>{visible.map(item => {
           const ref = item.row.line.reference;
           const targets = icaLocationTargets(plan, item);
-          return <InvoiceInputs key={ref} item={item} review={review} targets={targets} copyLocation={() => {
-            const items = { ...input.items };
-            const { site, municipality } = item.input;
-            for (const target of targets) items[target] = { ...items[target], site, municipality };
-            change({ items });
-          }}
+          return <InvoiceInputs key={ref} item={item} review={review} targets={targets}
+            copyLocation={() => applyLocation(targets, item.input.site.trim(), item.input.municipality.trim())}
             update={patch => change({ items: { ...input.items, [ref]: { ...item.input, ...patch } } })} />;
         })}</div>
         <h4 className="font-semibold">2. Verificar el recibo de caja</h4>
@@ -246,14 +311,29 @@ function PreparationForm({ pdf, review, refresh }: Props) {
           <p>Bruto {cop(pdf.gross)} · Retenciones {cop(plan.retained)} · Neto PDF {cop(pdf.paid)} · Diferencia con el ingreso: <strong>{cop(plan.difference)}</strong></p>
           {plan.issues.map(message => <p key={message} className="text-amber-900">{message}</p>)}
         </div>
-        <label className="flex items-start gap-2">
+        <h4 className="font-semibold">3. Confirmar y descargar la revisión</h4>
+        {missing && <button type="button" className={button} onClick={() => focusLocation(missing)}>
+          {shared.length ? 'Completar sede y municipio de ReteICA' : `Completar ReteICA de ${missing.row.line.reference}`}
+        </button>}
+        <p role="status">{notice} {plan.balanced && !exported && !busy
+          && 'Todos los saldos proyectados están en cero. Revisa los datos y marca la casilla para habilitar la descarga.'}</p>
+        <label className="flex min-h-12 items-start gap-2">
           <input type="checkbox" className="mt-1" checked={confirmed} disabled={!plan.balanced} onChange={e => setConfirmed(e.target.checked)} />
           Revisé facturas, fechas, bases, tarifas, agrupaciones y ajustes. {plan.ica > 0 && 'Confirmé sede, municipio y tarifa de ReteICA. '}Confirmé el ingreso y que no hay recibos pendientes de cruzar en Odoo.
         </label>
-        <button type="submit" disabled={!confirmed || !plan.balanced || busy} className={button}>
-          <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />{busy ? 'Verificando saldos en Odoo…' : 'Verificar saldos y descargar Excel de revisión'}
+        <button type="submit" disabled={!confirmed || !plan.balanced || !!busy} className={button}>
+          <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />{busy === 'export' ? 'Verificando saldos en Odoo…' : 'Verificar saldos y descargar Excel de revisión'}
         </button>
         {error && <p role="alert" className="text-red-700">{error}</p>}
+        {exported && <div className="space-y-2 rounded-lg bg-background-light p-3">
+          <h4 role="status" className="font-semibold">Excel generado · No se registró ningún pago</h4>
+          <p>No importes el Excel. Compara la propuesta con tu procedimiento habitual y con el ingreso bancario. Verifica que no existan recibos sin aplicar.</p>
+          <p>{plan.count > 0 && 'Revisa primero las retenciones y después el recibo de caja. '}El ingreso es uno solo, por {cop(plan.received)}. Comprueba su distribución por factura.</p>
+          <p>Después del registro manual, consulta los cruces y el saldo real. La conciliación bancaria se verifica aparte en Odoo.</p>
+          <button type="button" className={button} onClick={() => void verify('check')}>
+            {busy === 'check' ? 'Consultando…' : 'Consultar cruces y saldos en Odoo'}
+          </button>
+        </div>}
       </fieldset>
     </form>
   );

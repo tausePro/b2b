@@ -12,6 +12,7 @@ import { getBogotaCalendarDate, getCommissionPeriodRange, PLATFORM_BONUS_START_D
 import { REGULAR_COMMISSION_LABELS } from '@/lib/comisiones/habitual';
 import { CommissionBreakdown, PackagingPayments, commissionMonthLabel } from './ComisionHabitual';
 import { UnidadesNegocio } from './UnidadesNegocio';
+import ExcelGerencia from './ExcelGerencia';
 import type { CommissionPeriodStatus, PlatformBonusTotals } from '@/lib/comisiones/bonoPlataforma';
 import { BUSINESS_UNIT_LABELS, decodeFinancialReport, defaultFinancialRange, isBusinessUnit, validateFinancialRange } from '@/lib/gerencia/finanzas';
 import type { FinancialFilters, FinancialGroup, FinancialRange, FinancialReport, FinancialReportWire, FinancialTotals } from '@/lib/gerencia/finanzas';
@@ -341,6 +342,8 @@ export function OpenBalances({ userId, refresh, receivableOnly = false }: { user
       {loading && <LoadingReport />}
       {data && <>
         <p className="text-xs text-muted">Consultado: {timestampFormatter.format(new Date(data.generatedAt))} (Bogotá). Saldos contables en COP, incluidos impuestos, retenciones y pagos aplicados. La lectura puede reutilizarse durante un minuto.</p>
+        {!receivableOnly && draftSearch.trim() === search && <ExcelGerencia key={query.toString()}
+          name={`Cartera_${query.get('tipo')}_${data.asOfDate}`} source={{ url: `/api/gerencia/cartera?${query}`, report: data }} />}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard title={data.invoices ? 'Por cobrar · facturas pendientes' : 'Por cobrar · saldo neto'} value={money(data.invoices ? data.invoices.receivable.total : data.receivable.balance)} subtitle={data.invoices ? `${data.invoices.receivable.documentCount} facturas, como el tablero de Odoo · Saldo contable: ${money(data.receivable.balance)}` : `${data.receivable.documentCount} documentos · ${data.receivable.partnerCount} terceros`} icon={<DollarSign className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Cargos por cobrar vencidos" value={money(data.receivable.overdue)} subtitle={`Con fecha informada, sin compensar abonos. Cargos sin vencimiento: ${money(data.receivable.withoutDueDate)}`} icon={<FileText className="h-5 w-5" aria-hidden="true" />} />
@@ -611,6 +614,8 @@ function FinancialView({ advisorId, initialQuery, bonusPeriod, onBonusPeriodChan
       {loading && <LoadingReport />}
       {report && !validationError && <>
         <p className="text-xs text-muted">Consultado: {timestampFormatter.format(new Date(report.generatedAt))} (Bogotá) · {dateLabel(report.range.from)} – {dateLabel(report.range.to)} · Moneda: {report.currency}. Importes en COP con dos decimales. La lectura puede reutilizarse durante un minuto.</p>
+        <ExcelGerencia key={query.toString()} name={`Rentabilidad_${report.filters.unit ?? 'consolidado'}_${range.from}_${range.to}`}
+          source={{ url: `/api/gerencia/finanzas?${query}`, report }} />
         {report.filters.unit
           ? <p className="text-sm font-semibold">Unidad: {BUSINESS_UNIT_LABELS[report.filters.unit]} · <button type="button" className={linkClass} onClick={() => updateFilter('unidad', '')}>Ver consolidado</button></p>
           : <UnidadesNegocio rows={report.businessUnits} range={report.range} detailQuery={query.toString()} />}

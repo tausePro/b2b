@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authorizeApiRoles } from '@/lib/auth/apiRouteGuards';
 import { defaultFinancialRange, encodeFinancialReport, isBusinessUnit, validateFinancialRange, type FinancialFilters } from '@/lib/gerencia/finanzas';
 import { FinancialDataError, getFinancialReport } from '@/lib/gerencia/finanzas.server';
+import { excelResponse } from '@/lib/informes/descargaGerencia';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -38,7 +39,12 @@ export async function GET(request: NextRequest) {
     if (params.has('pendientes_costo') && params.get('pendientes_costo') !== '1') {
       throw new FinancialDataError('El filtro de costos pendientes no es válido.', 400);
     }
-    const full = await getFinancialReport(auth.admin, range, filters);
+    const excel = params.get('vista') === 'excel';
+    const full = await getFinancialReport(auth.admin, range, filters, true, excel ? 'all' : 'page');
+    if (excel) {
+      const { buildFinancialExcel } = await import('@/lib/informes/gerenciaExcel');
+      return excelResponse(await buildFinancialExcel(full), `Rentabilidad_${range.from}_${range.to}`, full);
+    }
     if (params.get('vista') === 'unidades') return json(full.businessUnits);
     const report = encodeFinancialReport(full);
     if (Buffer.byteLength(JSON.stringify(report)) > 3 * 1024 * 1024) {

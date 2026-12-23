@@ -3,7 +3,7 @@ import test from 'node:test';
 import { parseRemittance } from '../src/lib/gerencia/comprobante';
 import { reviewRemittance } from '../src/lib/gerencia/revisionPagos';
 import type { InvoiceSettlement } from '../src/lib/gerencia/pagos';
-import { icaLocationTargets, initialPayment, preparationMode, preparePayment } from '../src/lib/gerencia/preparacionPagos';
+import { icaLocationTargets, initialPayment, preparationMode, preparePayment, sharedIcaRows } from '../src/lib/gerencia/preparacionPagos';
 
 // Renglones del CES sin cuenta, teléfono ni correo.
 const ces = [
@@ -80,12 +80,14 @@ test('CES 2900027328: incluye el ICA de cada factura sin dar por confirmado el m
   assert.deepEqual(plan.rows.map(r => [r.ica, r.retained, r.projected]), [[1440, 9144, 0], [2268, 3969, 0], [5292, 22491, 0]]);
   assert.deepEqual([plan.ica, plan.retained, plan.difference, plan.count, plan.crossings], [9000, 35604, 0, 8, 11]);
   assert.ok(plan.rows.every(r => r.input.perThousand === '10' && !r.input.site && !r.input.municipality && r.missingIcaLocation));
+  assert.deepEqual(sharedIcaRows(plan).map(r => r.row.line.reference), ['INIM24303', 'INIM24371', 'INIM24458']);
   assert.equal(plan.balanced, false);
   const first = input.items.INIM24303;
   first.perThousand = '';
   const pending = preparePayment(pdf, review, input)!;
   assert.equal(pending.ica, 9000);
   assert.equal(pending.rows[0].icaFromPdf, true);
+  assert.deepEqual(sharedIcaRows(pending), []);
   assert.equal(pending.count, 7);
   assert.equal(pending.balanced, false);
   first.perThousand = '10';
@@ -96,6 +98,7 @@ test('CES 2900027328: incluye el ICA de cada factura sin dar por confirmado el m
   assert.deepEqual(icaLocationTargets(edited, edited.rows[0]), ['INIM24371', 'INIM24458']);
   input.items.INIM24371.site = invoices[1].client;
   const partial = preparePayment(pdf, review, input)!;
+  assert.deepEqual(sharedIcaRows(partial), []);
   assert.deepEqual(icaLocationTargets(partial, partial.rows[0]), ['INIM24458']);
   for (const item of Object.values(input.items)) {
     item.site = first.site;
