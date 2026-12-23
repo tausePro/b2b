@@ -23,11 +23,21 @@ function estimate(base: number, rate: number) {
   return Math.round(Math.round(base * 100) * rate / 10000);
 }
 
-function rates(basis: InvoiceBasis) {
+// Solo sugerir una tarifa si la proporción exacta cabe en el campo (tres decimales por mil).
+// Un importe redondeado puede corresponder a varias tarifas municipales.
+function observedIcaRate(base: number, declared: number | undefined) {
+  if (!declared || declared <= 0 || declared > base || !Number.isInteger(declared)) return null;
+  const cents = BigInt(Math.round(base * 100));
+  const scaled = BigInt(declared) * BigInt(100_000_000);
+  return cents > 0 && scaled % cents === BigInt(0) ? Number(scaled / cents) / 1000 : null;
+}
+
+function rates(basis: InvoiceBasis, line: RemittanceLine) {
   const rate = basis.concept === 'goods' ? 2.5 : basis.concept === 'services' ? 4 : null;
   return {
     rate, income: rate === null ? null : estimate(basis.base, rate),
     vat: basis.vat === null ? null : estimate(basis.vat, 15),
+    icaRate: observedIcaRate(basis.base, line.breakdown?.ica),
   };
 }
 
@@ -53,7 +63,7 @@ function reviewLine(pdf: Remittance, line: RemittanceLine, invoice?: InvoiceSett
   if (line.breakdown?.cree) issues.push('Revisar el concepto CREE informado en el PDF.');
   const canCompare = basis && clientMatches && invoice?.total === line.gross && basis.base > 0
     && (difference > 0 || line.breakdown !== null) && unexplained >= 0;
-  const reference = canCompare ? rates(basis) : null;
+  const reference = canCompare ? rates(basis, line) : null;
   if (reference?.income === null) issues.push('Concepto mixto o sin clasificar: confirmar la base de renta.');
   if (reference?.vat === null) issues.push('No se pudo aislar el IVA de los demás impuestos.');
   const gap = !line.breakdown && reference && reference.income !== null && reference.vat !== null

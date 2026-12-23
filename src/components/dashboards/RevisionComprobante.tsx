@@ -75,7 +75,8 @@ function InvoiceReview({ row }: { row: Row }) {
               <p className="mt-2">{reference.rate ? `RTF ${reference.rate === 2.5 ? 'compras 2,5 %' : 'servicios 4 %'}` : 'RTF'}: <strong>{cop(reference.income)}</strong></p>
               <p>ReteIVA 15 %: <strong>{cop(reference.vat)}</strong></p>
               {gap !== null && <p>Diferencia menos RTF y ReteIVA: <strong>{cop(gap)}</strong></p>}
-              {!!breakdown?.ica && <p>ReteICA observada en el PDF: <strong>{decimal.format(breakdown.ica / basis.base * 1000)} ‰</strong> sobre la base total.</p>}
+              {!!breakdown?.ica && <p>ReteICA del PDF sobre la base total: <strong>{reference.icaRate
+                ? `${decimal.format(reference.icaRate)} ‰` : 'verificar base y tarifa'}</strong>.</p>}
             </>}
             <p className="mt-2 text-xs text-muted">Ciudad de entrega en factura: {basis.deliveryCity ?? 'sin dato'}. No determina el municipio ni la tarifa de ICA.</p>
           </div>}
