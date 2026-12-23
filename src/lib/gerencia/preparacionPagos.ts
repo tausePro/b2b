@@ -42,7 +42,7 @@ export function preparationMode(review: PaymentReview) {
 
 export function initialPayment(pdf: Remittance, review: PaymentReview): PaymentInput {
   const items: Record<string, TaxInput> = {};
-  for (const { line, invoice, difference } of review.rows) {
+  for (const { line, invoice, difference, reference } of review.rows) {
     const basis = invoice?.basis;
     const base = String(basis?.base ?? '');
     const income = line.breakdown ? line.breakdown.income > 0 : difference > 0;
@@ -50,7 +50,7 @@ export function initialPayment(pdf: Remittance, review: PaymentReview): PaymentI
       income: income && basis?.concept ? basis.concept : 'none', incomeBase: base, destination: line.reference,
       vat: line.breakdown ? line.breakdown.vat > 0 : difference > 0 && !!basis?.vat,
       vatBase: String(basis?.vat ?? ''), ica: !!line.breakdown?.ica, icaBase: base,
-      site: '', municipality: '', perThousand: '',
+      site: '', municipality: '', perThousand: reference?.icaRate?.toString().replace('.', ',') ?? '',
       incomeAdjustment: '', vatAdjustment: '', icaAdjustment: '', reason: '', dateChecked: false,
     };
   }
@@ -154,10 +154,16 @@ export function calculateTaxes(rows: ReviewRow[], items: Record<string, TaxInput
     const vat = input.vat ? tax('RF POR IVA', `RF IVA FACT ${numberOf(ref)}`,
       baseFor('ReteIVA', input.vatBase, basis?.vat), '15 %', 150000, input.vatAdjustment) : 0;
     let ica = 0;
+    const missingIcaLocation = input.ica && (!input.municipality.trim() || !input.site.trim());
+    const icaFromPdf = input.ica && !!line.breakdown?.ica && !input.perThousand.trim();
     if (input.ica) {
       const rate = Number(input.perThousand.trim().replace(',', '.'));
-      if (!input.municipality.trim() || !input.site.trim()) issues.push('Confirma la sede y el municipio de ReteICA.');
-      if (!/^\d{1,4}([.,]\d{1,3})?$/.test(input.perThousand.trim()) || rate <= 0 || rate > 1000) {
+      if (missingIcaLocation) issues.push('Confirma la sede y el municipio de ReteICA.');
+      if (icaFromPdf) {
+        // Conservar el importe explícito en la proyección sin generar un recibo sin tarifa.
+        ica = line.breakdown!.ica;
+        issues.push('ReteICA incluida según el PDF. Verifica la base y escribe la tarifa para calcular el recibo.');
+      } else if (!/^\d{1,4}([.,]\d{1,3})?$/.test(input.perThousand.trim()) || rate <= 0 || rate > 1000) {
         issues.push('Indica una tarifa de ReteICA válida por mil.');
       } else {
         ica = tax('Rete ICA', `RETE ICA ${rate}X1000 FACT ${numberOf(ref)}`,
@@ -171,7 +177,7 @@ export function calculateTaxes(rows: ReviewRow[], items: Record<string, TaxInput
       issues.push('Los conceptos no coinciden con el desglose del PDF.');
     } else if (line.retained > 0 && line.retained !== retained) issues.push('El total retenido difiere del PDF.');
     const projected = invoice ? roundCurrency(invoice.residual - retained - line.paid) : null;
-    return { row, input, ownBase, sources: sources.map(r => r.line.reference), receipts, income, vat, ica, retained, difference, projected, issues };
+    return { row, input, ownBase, sources: sources.map(r => r.line.reference), receipts, income, vat, ica, missingIcaLocation, icaFromPdf, retained, difference, projected, issues };
   });
 }
 
@@ -189,7 +195,12 @@ export function preparePayment(pdf: Remittance, review: PaymentReview, input: Pa
   const retained = sum('retained');
   const difference = received === null ? null : roundCurrency(pdf.gross - received - retained);
   const pending = rows.filter(r => r.issues.length || r.projected !== 0);
-  if (pending.length) issues.push(`Revisa ${pending.length} de ${rows.length} facturas. No se compensan diferencias entre facturas.`);
+  if (pending.length) {
+    const locationOnly = pending.every(r => r.missingIcaLocation && r.issues.length === 1 && r.projected === 0);
+    issues.push(locationOnly
+      ? `Los importes por factura cuadran. Falta confirmar la sede y el municipio de ReteICA en ${pending.length} de ${rows.length} facturas.`
+      : `Revisa ${pending.length} de ${rows.length} facturas. No se compensan diferencias entre facturas.`);
+  }
   const bankRows = rows.filter(r => r.row.line.paid > 0);
   const bankMemo = `PAGO FACT${bankRows.length > 1 ? 'S' : ''} ${bankRows.map(r => numberOf(r.row.line.reference)).join('-')}`;
   const count = rows.reduce((sum, r) => sum + r.receipts.length, 0);
@@ -201,3 +212,14 @@ export function preparePayment(pdf: Remittance, review: PaymentReview, input: Pa
 }
 
 export type PaymentPlan = NonNullable<ReturnType<typeof preparePayment>>;
+
+/** Solo se comparte la ubicación por decisión de la usuaria, nunca la base, la tarifa ni los ajustes. */
+export function icaLocationTargets(plan: PaymentPlan, source: PaymentPlan['rows'][number]) {
+  const rate = source.row.reference?.icaRate;
+  const unchanged = (r: typeof source) => r.input.ica && r.row.reference?.icaRate === rate
+    && amount(r.input.icaBase) === r.row.invoice?.basis?.base && !r.input.icaAdjustment
+    && r.input.perThousand.replace(',', '.') === String(rate) && r.ica === r.row.line.breakdown?.ica;
+  if (!rate || source.missingIcaLocation || !unchanged(source)) return [];
+  return plan.rows.filter(r => !r.input.site && !r.input.municipality && unchanged(r))
+    .map(r => r.row.line.reference);
+}

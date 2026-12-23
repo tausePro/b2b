@@ -38,9 +38,7 @@ test('PDF CES 2900024639: las retenciones cuadran globalmente, no por factura', 
   const group = r.accumulations[0];
   const { items } = initialPayment(r.pdf, r);
   const grouped = groupIncome(r.rows, items, group.references, 'INIM23657', 'goods');
-  for (const { line, invoice } of r.rows) {
-    grouped[line.reference].perThousand = String(line.breakdown!.ica * 1000 / invoice!.basis!.base);
-  }
+  assert.ok(r.rows.every(({ line }) => grouped[line.reference].perThousand === '10'));
   const taxes = calculateTaxes(r.rows, grouped);
   assert.deepEqual(taxes.filter(t => t.income).map(t => [t.row.line.reference, t.income]), [['INIM23657', 14648]]);
   assert.equal(taxes.reduce((s, t) => s + t.retained, 0), 41505);
@@ -58,13 +56,14 @@ test('PDF ARIS 50121: conserva el cero declarado y separa los cálculos de los c
   assert.equal(r.pdf.breakdown, null);
   assert.deepEqual(r.rows.filter(row => row.dateMismatch).map(row => row.line.reference), ['INIM23319']);
   assert.equal(r.rows.filter(row => row.unexplained !== 0).length, 18);
-  assert.deepEqual(r.rows[0].reference, { rate: 2.5, income: 49650, vat: 56601 });
+  assert.deepEqual(r.rows[0].reference, { rate: 2.5, income: 49650, vat: 56601, icaRate: null });
   assert.ok(r.rows[0].issues.some(message => message.includes('fecha')));
   assert.deepEqual(r.rows.filter(row => row.gap).map(row => [row.line.reference, row.gap]), [
     ['INIM23483', -1], ['INIM23489', 1], ['INIM23499', 4], ['INIM23503', 1],
   ]);
   const { items } = initialPayment(r.pdf, r);
   const taxes = calculateTaxes(r.rows, items);
+  assert.ok(taxes.every(t => !t.input.ica && !t.input.perThousand && t.ica === 0));
   assert.equal(taxes.filter(t => t.difference !== 0).length, 4);
   assert.ok(taxes[0].issues.some(message => message.includes('fecha')));
   items.INIM23319.dateChecked = true;
