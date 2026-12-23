@@ -338,7 +338,7 @@ export function summarizeFinancialLines(lines: readonly FinancialLine[]): Financ
 }
 
 /** Una factura puede mezclar unidades. El tramo de comisión no cambia la categoría del producto. */
-function businessUnit(line: FinancialLine): BusinessUnit {
+export function businessUnit(line: FinancialLine): BusinessUnit {
   if (line.categoryKind === 'packaging') return 'empaques';
   return line.categoryKind === 'unknown' ? 'pendiente' : 'imprima';
 }
@@ -382,7 +382,7 @@ function groupFinancialLines(lines: readonly FinancialLine[], kind: 'advisor' | 
   })).sort((a, b) => b.netSales - a.netSales || a.name.localeCompare(b.name, 'es'));
 }
 
-export function buildFinancialReport(allLines: readonly FinancialLine[], range: FinancialRange, filters: FinancialFilters, generatedAt: string, warnings: string[] = []): FinancialReport {
+export function buildFinancialReport(allLines: readonly FinancialLine[], range: FinancialRange, filters: FinancialFilters, generatedAt: string, warnings: string[] = [], detail: 'page' | 'all' = 'page'): FinancialReport {
   if (!Number.isSafeInteger(filters.page) || filters.page < 1) throw new Error('La página solicitada no es válida.');
   const seen = new Set<number>();
   for (const line of allLines) {
@@ -406,7 +406,8 @@ export function buildFinancialReport(allLines: readonly FinancialLine[], range: 
   const zeroCostGoods = review.filter(hasZeroRecordedCost);
   const zeroCostServices = current.filter(isZeroCostService);
   const details = filters.onlyMissingCost ? review : current;
-  const totalPages = Math.max(1, Math.ceil(details.length / FINANCIAL_PAGE_SIZE));
+  const pageSize = detail === 'all' ? Math.max(1, details.length) : FINANCIAL_PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(details.length / pageSize));
   const page = Math.min(filters.page, totalPages);
   const ordered = [...details].sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceId - a.invoiceId || a.id - b.id);
   return {
@@ -428,10 +429,10 @@ export function buildFinancialReport(allLines: readonly FinancialLine[], range: 
       const totals = summarizeFinancialLines(rows);
       return { date, netSales: totals.netSales, profit: totals.profit, commission: totals.commission };
     }),
-    lines: ordered.slice((page - 1) * FINANCIAL_PAGE_SIZE, page * FINANCIAL_PAGE_SIZE),
+    lines: ordered.slice((page - 1) * pageSize, page * pageSize),
     lowMarginLines: current.filter((line) => line.commissionKind === 'low_margin' || line.commissionKind === 'very_low_margin')
       .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.invoiceId - a.invoiceId || a.id - b.id),
-    pagination: { page, pageSize: FINANCIAL_PAGE_SIZE, total: details.length, totalPages },
+    pagination: { page, pageSize, total: details.length, totalPages },
     warnings: [...new Set(warnings)],
   };
 }

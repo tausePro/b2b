@@ -213,13 +213,23 @@ export function preparePayment(pdf: Remittance, review: PaymentReview, input: Pa
 
 export type PaymentPlan = NonNullable<ReturnType<typeof preparePayment>>;
 
+function hasSuggestedIca({ input, row, ica }: PaymentPlan['rows'][number]) {
+  const rate = row.reference?.icaRate;
+  return !!rate && input.ica && amount(input.icaBase) === row.invoice?.basis?.base && !input.icaAdjustment
+    && input.perThousand.replace(',', '.') === String(rate) && ica === row.line.breakdown?.ica;
+}
+
+/** No ofrecer la confirmación conjunta si hay tarifas distintas o una ubicación a medio editar. */
+export function sharedIcaRows(plan: PaymentPlan) {
+  const pending = plan.rows.filter(r => r.missingIcaLocation);
+  return pending.length > 1 && pending.every(r => !r.input.site && !r.input.municipality && hasSuggestedIca(r)
+    && r.row.reference?.icaRate === pending[0].row.reference?.icaRate) ? pending : [];
+}
+
 /** Solo se comparte la ubicación por decisión de la usuaria, nunca la base, la tarifa ni los ajustes. */
 export function icaLocationTargets(plan: PaymentPlan, source: PaymentPlan['rows'][number]) {
-  const rate = source.row.reference?.icaRate;
-  const unchanged = (r: typeof source) => r.input.ica && r.row.reference?.icaRate === rate
-    && amount(r.input.icaBase) === r.row.invoice?.basis?.base && !r.input.icaAdjustment
-    && r.input.perThousand.replace(',', '.') === String(rate) && r.ica === r.row.line.breakdown?.ica;
-  if (!rate || source.missingIcaLocation || !unchanged(source)) return [];
-  return plan.rows.filter(r => !r.input.site && !r.input.municipality && unchanged(r))
+  if (source.missingIcaLocation || !hasSuggestedIca(source)) return [];
+  return plan.rows.filter(r => !r.input.site && !r.input.municipality && hasSuggestedIca(r)
+    && r.row.reference?.icaRate === source.row.reference?.icaRate)
     .map(r => r.row.line.reference);
 }

@@ -142,7 +142,7 @@ export function summarizeOpenInvoices(documents: readonly OpenInvoiceDocument[],
 
 export function buildOpenBalanceReport(
   lines: readonly OpenBalanceLine[], asOfDate: string, generatedAt: string, filters: OpenBalanceFilters, company: OpenBalanceCompany | null = null,
-  extras: { invoices?: readonly OpenInvoiceDocument[]; writtenOff?: WrittenOffSummary | null } = {},
+  extras: { invoices?: readonly OpenInvoiceDocument[]; writtenOff?: WrittenOffSummary | null; detail?: 'page' | 'all' } = {},
 ): OpenBalanceReport {
   if (!Number.isSafeInteger(filters.page) || filters.page < 1) throw new Error('Página no válida.');
   if (new Set(lines.map(line => line.id)).size !== lines.length) throw new Error('Hay partidas contables duplicadas.');
@@ -161,7 +161,8 @@ export function buildOpenBalanceReport(
     const overdueB = b.balance > 0 ? b.daysOverdue ?? -1 : -2;
     return overdueB - overdueA || b.balance - a.balance || a.id - b.id;
   });
-  const totalPages = Math.max(1, Math.ceil(selected.length / BALANCE_PAGE_SIZE));
+  const pageSize = extras.detail === 'all' ? Math.max(1, selected.length) : BALANCE_PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(selected.length / pageSize));
   const page = Math.min(filters.page, totalPages);
   const receivable = summarizeOpenBalances(lines.filter(line => line.side === 'receivable'));
   const payable = summarizeOpenBalances(lines.filter(line => line.side === 'payable'));
@@ -176,8 +177,8 @@ export function buildOpenBalanceReport(
     topReceivablePartners: topReceivablePartners(lines),
     receivableOver90: summarizeOverdue(lines, 90),
     filteredBalance: roundCurrency(selected.reduce((sum, line) => sum + line.balance, 0)),
-    lines: ordered.slice((page - 1) * BALANCE_PAGE_SIZE, page * BALANCE_PAGE_SIZE),
-    pagination: { page, pageSize: BALANCE_PAGE_SIZE, total: selected.length, totalPages },
+    lines: ordered.slice((page - 1) * pageSize, page * pageSize),
+    pagination: { page, pageSize, total: selected.length, totalPages },
     warnings: [
       ...(company ? [`Compañía Odoo consultada: ${company.name}. No incluye saldos de otras compañías del mismo Odoo.`] : []),
       ...(extras.invoices ? ['Facturas pendientes: igual al tablero de Contabilidad de Odoo, suma el valor total de las facturas no pagadas o con pago parcial de los diarios de facturas (incluidas sus propias notas crédito). Las facturas con abonos cuentan por su valor completo; los diarios dedicados a notas crédito se muestran aparte.'] : []),

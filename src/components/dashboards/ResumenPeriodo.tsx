@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { UnidadesNegocio } from './UnidadesNegocio';
+import ExcelGerencia from './ExcelGerencia';
 import { decodeFinancialReport, type FinancialReport, type FinancialReportWire } from '@/lib/gerencia/finanzas';
 import { formatMoney, formatMoneyShort } from '@/lib/gerencia/formato';
 import { shiftDateYear } from '@/lib/gerencia/resumen';
@@ -58,6 +59,8 @@ export default function ResumenPeriodo({ from, to }: { from: string; to: string 
         Fuente: Odoo · facturas publicadas del <strong className="text-foreground">{formatDay(from)}</strong> al <strong className="text-foreground">{formatDay(to)}</strong>.
         Se compara con el período anterior ({formatDay(previousRange.from)} al {formatDay(previousRange.to)}) y con el mismo período del año anterior.
       </p>
+      <ExcelGerencia key={key} name={`Resumen_${from}_${to}`}
+        source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildPeriodExcel(current.report!, current.lastYear) }} />
       <UnidadesNegocio range={current.report.range} rows={current.report.businessUnits} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((kpi) => (

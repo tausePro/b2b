@@ -1,10 +1,10 @@
 import 'server-only';
 
-import { authenticate, read, readGroup, searchCount, searchRead, type OdooSession } from '@/lib/odoo/client';
+import { authenticate, read, readGroup, searchCount, type OdooSession } from '@/lib/odoo/client';
 import { getServerOdooConfig } from '@/lib/odoo/serverConfig';
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { odooDateTimeToBogotaDate } from '@/lib/compras/historial';
-import { FinancialDataError, getOdooReportCompany } from './finanzas.server';
+import { FinancialDataError, getOdooReportCompany, searchAll } from './finanzas.server';
 import {
   buildExecutiveMonths, daysBetween, EMPTY_TOTALS, executiveRange, lastDayOfMonth, samePeriod, shiftMonth, staleOrders,
   type ExecutiveDraft, type ExecutiveOrderToInvoice, type ExecutiveSummary, type MonthTotals, type PeriodRange, type ZeroCostGoods,
@@ -60,9 +60,8 @@ async function fetchSummary(session: OdooSession, company: { id: number; name: s
     readGroup('account.move', invoices(range), SUM_FIELDS, ['invoice_date:month'], { session }),
     readGroup('account.move', invoices(previousMonthRange), SUM_FIELDS, [], { session }),
     readGroup('account.move', invoices(previousYearRange), SUM_FIELDS, [], { session }),
-    searchRead('account.move', draftDomain, ['id', 'name', 'move_type', 'partner_id', 'invoice_user_id', 'invoice_date', 'amount_untaxed_signed', 'company_id', 'state'], {
-      limit: 50, order: 'amount_untaxed_signed desc, id desc', session,
-    }) as Promise<Row[]>,
+    searchAll(session, 'account.move', draftDomain,
+      ['id', 'name', 'move_type', 'partner_id', 'invoice_user_id', 'invoice_date', 'amount_untaxed_signed', 'company_id', 'state'], 10000),
     readGroup('account.move', draftDomain, ['amount_untaxed_signed:sum'], ['move_type'], { session }),
     readGroup('sale.order.line', toInvoiceDomain, ['untaxed_amount_to_invoice:sum'], [], { session }),
     readGroup('sale.order.line', toInvoiceDomain, ['untaxed_amount_to_invoice:sum'], ['order_id'], { orderby: 'untaxed_amount_to_invoice desc', session }),
@@ -77,7 +76,7 @@ async function fetchSummary(session: OdooSession, company: { id: number; name: s
     buckets.set(month, totalsFrom(row));
   }
 
-  const drafts: ExecutiveDraft[] = draftRows.map(row => {
+  const drafts = draftRows.map((row): ExecutiveDraft => {
     if (relationId(row.company_id) !== company.id || row.state !== 'draft') throw new FinancialDataError('Odoo devolvió un borrador de otra compañía o ya publicado.');
     const name = typeof row.name === 'string' && row.name && row.name !== '/' ? row.name : `Borrador #${row.id}`;
     return {
@@ -85,7 +84,7 @@ async function fetchSummary(session: OdooSession, company: { id: number; name: s
       partnerName: relationName(row.partner_id) ?? 'Sin cliente', advisorName: relationName(row.invoice_user_id),
       date: typeof row.invoice_date === 'string' ? row.invoice_date : null, untaxed: amount(row.amount_untaxed_signed, 'borradores'),
     };
-  });
+  }).sort((a, b) => b.untaxed - a.untaxed || b.id - a.id);
   const draftCount = (type: string) => draftGroups.filter(group => group.move_type === type).reduce((sum, group) => sum + Number(group.__count ?? 0), 0);
 
   const orderAmounts = new Map(toInvoiceOrders.map(group => [relationId(group.order_id), amount(group.untaxed_amount_to_invoice, 'pedidos por facturar')]));

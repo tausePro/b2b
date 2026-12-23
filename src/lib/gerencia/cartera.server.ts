@@ -165,9 +165,9 @@ export async function loadOpenBalanceDataset(useCache = true): Promise<OpenBalan
   }
 }
 
-export async function getOpenBalanceReport(filters: OpenBalanceFilters) {
+export async function getOpenBalanceReport(filters: OpenBalanceFilters, detail: 'page' | 'all' = 'page') {
   const dataset = await loadOpenBalanceDataset();
   return buildOpenBalanceReport(dataset.lines, dataset.asOfDate, dataset.generatedAt, filters, dataset.company, {
-    invoices: dataset.invoices, writtenOff: dataset.writtenOff,
+    invoices: dataset.invoices, writtenOff: dataset.writtenOff, detail,
   });
 }

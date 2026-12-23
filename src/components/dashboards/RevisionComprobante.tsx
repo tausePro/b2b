@@ -103,7 +103,8 @@ const filters = [
   { title: 'No encontrada u otro cliente', matches: (row: Row) => !row.clientMatches },
 ];
 
-function Review({ pdf, result }: { pdf: Remittance; result: PaymentReview }) {
+function Review({ pdf, result: initial }: { pdf: Remittance; result: PaymentReview }) {
+  const [result, setResult] = useState(initial);
   const [filter, setFilter] = useState(0);
   const [query, setQuery] = useState('');
   const { rows, history, matched, closed } = result;
@@ -140,7 +141,14 @@ function Review({ pdf, result }: { pdf: Remittance; result: PaymentReview }) {
         <strong>Posible acumulación del {date(group.date)}.</strong> {group.references.join(', ')} suman una base de {cop(group.base)}. El {decimal.format(group.rate)} % coincide con los {cop(group.income)} de renta del PDF. Confirma la agrupación; no se ha repartido el importe.
       </p>)}
       <p className="text-xs text-muted">Importes en COP. El cálculo individual es orientativo: 2,5 % en compras o 4 % en servicios y 15 % del IVA identificado, redondeados al peso. Confirma bases mínimas, excepciones y acumulaciones. ReteICA requiere validar sede, municipio y tarifa por mil.</p>
-      <PreparacionPagos pdf={pdf} review={result} refresh={signal => consult(pdf, signal)} />
+      {result !== initial && <p role="status" className="font-medium text-amber-900">
+        Saldos actualizados. La propuesta anterior ya no es válida. Revisa los cruces de cada factura antes de continuar.
+      </p>}
+      <PreparacionPagos pdf={pdf} review={result} refresh={signal => consult(pdf, signal)} onUpdate={fresh => {
+        setResult(fresh);
+        setFilter(0);
+        setQuery('');
+      }} />
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 font-medium">Mostrar
           <select value={filter} onChange={e => setFilter(Number(e.target.value))} className="mt-1 block min-h-10 w-full rounded-lg border border-border bg-white px-2">
