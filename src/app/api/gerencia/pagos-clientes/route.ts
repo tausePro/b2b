@@ -12,7 +12,8 @@ export async function GET(request: NextRequest) {
   const auth = await authorizeApiRoles(PAYMENT_LOOKUP_ROLES);
   if (auth instanceof NextResponse) return auth;
   try {
-    const report = await lookupInvoiceSettlements(request.nextUrl.searchParams.get('facturas') ?? '');
+    const params = request.nextUrl.searchParams;
+    const report = await lookupInvoiceSettlements(params.get('facturas') ?? '', params.get('bases') === '1');
     return NextResponse.json(report, { headers });
   } catch (error) {
     if (error instanceof FinancialDataError) return NextResponse.json({ error: error.message }, { headers, status: error.status });

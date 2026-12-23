@@ -11,7 +11,19 @@ export interface InvoiceSettlement {
   client: string;
   total: number;
   residual: number;
-  applications: { journal: string; date: string; amount: number }[];
+  applications: { journal: string; journalId: number; date: string; amount: number }[];
+  basis?: InvoiceBasis;
+}
+
+export interface InvoiceBasis {
+  clientId: number;
+  nit: string | null;
+  date: string;
+  base: number;
+  vat: number | null;
+  concept: 'goods' | 'services' | null;
+  deliveryCity: string | null;
+  paymentState: string;
 }
 
 export interface SettlementReport {
