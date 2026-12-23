@@ -11,7 +11,7 @@ export interface InvoiceSettlement {
   client: string;
   total: number;
   residual: number;
-  applications: { journal: string; journalId: number; date: string; amount: number }[];
+  applications: { journal: string; journalId: number; date: string; amount: number; entry?: string }[];
   basis?: InvoiceBasis;
 }
 

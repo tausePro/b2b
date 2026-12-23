@@ -6,12 +6,22 @@ import { RemittanceError, type Remittance } from '@/lib/gerencia/comprobante';
 import { readRemittancePdf } from '@/lib/gerencia/comprobantePdf';
 import { reviewRemittance, type PaymentReview } from '@/lib/gerencia/revisionPagos';
 import type { SettlementReport } from '@/lib/gerencia/pagos';
+import PreparacionPagos from './PreparacionPagos';
 
 const money = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const cop = (value: number | null) => value === null ? 'Por confirmar' : money.format(value);
 const date = (iso: string) => iso.split('-').reverse().join('/');
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 type Row = PaymentReview['rows'][number];
+
+async function consult(pdf: Remittance, signal: AbortSignal) {
+  const references = pdf.lines.map(line => line.reference).join(',');
+  const response = await fetch(`/api/gerencia/pagos-clientes?bases=1&facturas=${references}`, { cache: 'no-store', signal });
+  if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new RemittanceError('Revisa tu sesión e intenta de nuevo.');
+  if (!response.ok) throw new RemittanceError((await response.json()).error || 'No se pudo consultar Odoo.');
+  const report: SettlementReport = await response.json();
+  return reviewRemittance(pdf, report);
+}
 
 function Amounts({ title, entries }: { title: string; entries: [string, number | null][] }) {
   return (
@@ -73,7 +83,7 @@ function InvoiceReview({ row }: { row: Row }) {
         {!!invoice?.applications.length && <details>
           <summary className="cursor-pointer font-medium">Ver {invoice.applications.length} cruces por diario y fecha</summary>
           <ul className="mt-2 space-y-1">{invoice.applications.map((entry, i) => <li key={i} className="flex flex-wrap justify-between gap-x-2">
-            <span>{date(entry.date)} · {entry.journal}</span><span className="tabular-nums">{cop(entry.amount)}</span>
+            <span>{date(entry.date)} · {entry.journal}{entry.entry && ` · ${entry.entry}`}</span><span className="tabular-nums">{cop(entry.amount)}</span>
           </li>)}</ul>
         </details>}
       </div>
@@ -129,6 +139,7 @@ function Review({ pdf, result }: { pdf: Remittance; result: PaymentReview }) {
         <strong>Posible acumulación del {date(group.date)}.</strong> {group.references.join(', ')} suman una base de {cop(group.base)}. El {decimal.format(group.rate)} % coincide con los {cop(group.income)} de renta del PDF. Confirma la agrupación; no se ha repartido el importe.
       </p>)}
       <p className="text-xs text-muted">Importes en COP. El cálculo individual es orientativo: 2,5 % en compras o 4 % en servicios y 15 % del IVA identificado, redondeados al peso. Confirma bases mínimas, excepciones y acumulaciones. ReteICA requiere validar sede, municipio y tarifa por mil.</p>
+      <PreparacionPagos pdf={pdf} review={result} refresh={signal => consult(pdf, signal)} />
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 font-medium">Mostrar
           <select value={filter} onChange={e => setFilter(Number(e.target.value))} className="mt-1 block min-h-10 w-full rounded-lg border border-border bg-white px-2">
@@ -163,12 +174,8 @@ export default function RevisionComprobante() {
       const pdf = await readRemittancePdf(file);
       if (controller.signal.aborted) return;
       setProgress(`Consultando ${pdf.lines.length} facturas en Odoo…`);
-      const references = pdf.lines.map(line => line.reference).join(',');
-      const response = await fetch(`/api/gerencia/pagos-clientes?bases=1&facturas=${references}`, { cache: 'no-store', signal: controller.signal });
-      if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new RemittanceError('Revisa tu sesión e intenta de nuevo.');
-      if (!response.ok) throw new RemittanceError((await response.json()).error || 'No se pudo consultar Odoo.');
-      const report: SettlementReport = await response.json();
-      if (!controller.signal.aborted) setReview({ pdf, result: reviewRemittance(pdf, report) });
+      const result = await consult(pdf, controller.signal);
+      if (!controller.signal.aborted) setReview({ pdf, result });
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof RemittanceError ? err.message : 'No se pudo completar la revisión. Vuelve a seleccionar el PDF.');
     } finally {
