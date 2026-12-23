@@ -108,7 +108,7 @@ export async function lookupInvoiceSettlements(input: string, includeBases = fal
   const creditIds = [...new Set(parts.map(part => relation(part.credit_move_id)[0]))];
   const credits = creditIds.length ? await searchAll(session, 'account.move.line', [
     scope, ['parent_state', '=', 'posted'], ['id', 'in', creditIds],
-  ], ['id', 'journal_id', 'date'], 3000) : [];
+  ], ['id', 'journal_id', 'date', 'move_name'], 3000) : [];
   const byCredit = new Map(credits.map(line => [line.id, line]));
   const journals = new Map<number, SettlementReport['journals'][number]>();
   for (const part of parts) {
@@ -117,7 +117,10 @@ export async function lookupInvoiceSettlements(input: string, includeBases = fal
     if (!invoice || !credit || typeof credit.date !== 'string') throw new FinancialDataError('No se pudo verificar un cruce de cartera.');
     const [id, name] = relation(credit.journal_id);
     const applied = amount(part.amount);
-    invoice.applications.push({ journal: name, journalId: id, date: credit.date, amount: applied });
+    invoice.applications.push({
+      journal: name, journalId: id, date: credit.date, amount: applied,
+      entry: typeof credit.move_name === 'string' ? credit.move_name : undefined,
+    });
     const bucket = journals.get(id) ?? { name, amount: 0, count: 0 };
     bucket.amount = roundCurrency(bucket.amount + applied);
     bucket.count++;

@@ -7,7 +7,7 @@ const journals = new Map<number, 'income' | 'vat' | 'ica' | 'bank'>([
   [15, 'income'], [18, 'income'], [19, 'vat'], [17, 'ica'], [14, 'bank'], [42, 'bank'],
 ]);
 
-function applied(invoices: InvoiceSettlement[]) {
+export function applied(invoices: InvoiceSettlement[]) {
   const totals = { bank: 0, income: 0, vat: 0, ica: 0, other: 0 };
   for (const invoice of invoices) {
     for (const part of invoice.applications) {
