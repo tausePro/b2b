@@ -5,7 +5,7 @@ import { FileSpreadsheet } from 'lucide-react';
 import { RemittanceError, type Remittance } from '@/lib/gerencia/comprobante';
 import type { InvoiceSettlement } from '@/lib/gerencia/pagos';
 import {
-  banks, groupCandidates, groupIncome, initialPayment, preparePayment, preparationMode,
+  banks, groupCandidates, groupIncome, icaLocationTargets, initialPayment, preparePayment, preparationMode,
   type Income, type PaymentInput, type PaymentPlan, type TaxInput,
 } from '@/lib/gerencia/preparacionPagos';
 import type { PaymentReview } from '@/lib/gerencia/revisionPagos';
@@ -51,7 +51,9 @@ function DecimalField({ label, value, change, signed }: { label: string; value: 
 type LinePlan = PaymentPlan['rows'][number];
 type Update = (change: Partial<TaxInput>) => void;
 
-function InvoiceInputs({ item, review, update }: { item: LinePlan; review: PaymentReview; update: Update }) {
+function InvoiceInputs({ item, review, update, targets, copyLocation }: {
+  item: LinePlan; review: PaymentReview; update: Update; targets: string[]; copyLocation: () => void;
+}) {
   const { row, input, issues, receipts, projected, sources } = item;
   const { line, invoice } = row;
   const basis = invoice!.basis!;
@@ -63,7 +65,10 @@ function InvoiceInputs({ item, review, update }: { item: LinePlan; review: Payme
     <details className="border-t border-border py-2">
       <summary className="cursor-pointer py-2">
         <strong>{line.reference}</strong> · Pago {cop(line.paid)} · Retenciones {cop(item.retained)} · Saldo proyectado {cop(projected)}
-        {issues.length > 0 && <span className="ml-2 font-medium text-amber-900">Revisar</span>}
+        {input.ica && <span> · ReteICA {cop(item.ica)}{item.icaFromPdf ? ' del PDF' : item.ica > 0 && ` (${input.perThousand} ‰)`}</span>}
+        {issues.length > 0 && <span className="ml-2 font-medium text-amber-900">
+          {item.icaFromPdf ? 'Falta tarifa' : item.missingIcaLocation ? 'Falta sede o municipio' : 'Revisar'}
+        </span>}
       </summary>
       <div className="space-y-4 rounded-lg bg-background-light p-3">
         <p>Factura del {basis.date} · Base {cop(basis.base)} · IVA {cop(basis.vat)} · Saldo Odoo {cop(invoice!.residual)}</p>
@@ -114,6 +119,7 @@ function InvoiceInputs({ item, review, update }: { item: LinePlan; review: Payme
             <input type="checkbox" checked={input.ica} onChange={e => update({ ica: e.target.checked, icaAdjustment: '' })} /> ReteICA
           </label>
           {input.ica && <>
+            {row.reference?.icaRate && <p>El ICA del PDF ({cop(line.breakdown!.ica)}) equivale al <strong>{String(row.reference.icaRate).replace('.', ',')} ‰</strong> de la base de Odoo. Verifica la tarifa sugerida para esta factura.</p>}
             <p>Entrega en Odoo: {basis.deliveryCity ?? 'sin dato'}. Confirma la sede y el municipio aplicable; la dirección no fija la tarifa.</p>
             <div className={grid}>
               <label>Sede<input className={field} value={input.site} maxLength={120} onChange={e => update({ site: e.target.value })} /></label>
@@ -121,6 +127,12 @@ function InvoiceInputs({ item, review, update }: { item: LinePlan; review: Payme
               <DecimalField label="Tarifa por mil (‰)" value={input.perThousand} change={perThousand => update({ perThousand })} />
               <DecimalField label="Base sujeta a ICA" value={input.icaBase} change={icaBase => update({ icaBase })} />
             </div>
+            {targets.length > 0 && <div className="space-y-1">
+              <p>Solo si también corresponden a esta sede y municipio: {targets.join(', ')}.</p>
+              <button type="button" className={button} onClick={copyLocation}>
+                Usar la misma sede y municipio en {targets.length === 1 ? 'esa factura' : `esas ${targets.length} facturas`}
+              </button>
+            </div>}
           </>}
         </fieldset>
         {(input.income !== 'none' && own || input.vat || input.ica) && <details>
@@ -190,6 +202,9 @@ function PreparationForm({ pdf, review, refresh }: Props) {
       <fieldset disabled={busy} className="mt-3 min-w-0 space-y-4">
         <legend className="font-semibold">1. Revisar las retenciones</legend>
         <p>Las opciones iniciales son sugerencias, no una liquidación fiscal. Verifica bases mínimas y excepciones. Escribe los importes sin separadores de miles. Los cambios solo duran mientras tengas esta revisión abierta.</p>
+        {plan.rows.some(r => r.missingIcaLocation) && <p className="text-amber-900">
+          Abre una factura con ReteICA y confirma la sede, el municipio y la tarifa. Si la ubicación es la misma, puedes copiarla a las facturas indicadas.
+        </p>}
         {review.accumulations.map(group => {
           const targets = review.rows.filter(row => group.references.includes(row.line.reference) && row.line.breakdown?.income === group.income);
           if (targets.length !== 1) return null;
@@ -204,7 +219,13 @@ function PreparationForm({ pdf, review, refresh }: Props) {
         </button>
         <div>{visible.map(item => {
           const ref = item.row.line.reference;
-          return <InvoiceInputs key={ref} item={item} review={review}
+          const targets = icaLocationTargets(plan, item);
+          return <InvoiceInputs key={ref} item={item} review={review} targets={targets} copyLocation={() => {
+            const items = { ...input.items };
+            const { site, municipality } = item.input;
+            for (const target of targets) items[target] = { ...items[target], site, municipality };
+            change({ items });
+          }}
             update={patch => change({ items: { ...input.items, [ref]: { ...item.input, ...patch } } })} />;
         })}</div>
         <h4 className="font-semibold">2. Verificar el recibo de caja</h4>
@@ -227,7 +248,7 @@ function PreparationForm({ pdf, review, refresh }: Props) {
         </div>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={confirmed} disabled={!plan.balanced} onChange={e => setConfirmed(e.target.checked)} />
-          Revisé facturas, fechas, bases, tarifas, agrupaciones y ajustes. Confirmé el ingreso y que no hay recibos pendientes de cruzar en Odoo.
+          Revisé facturas, fechas, bases, tarifas, agrupaciones y ajustes. {plan.ica > 0 && 'Confirmé sede, municipio y tarifa de ReteICA. '}Confirmé el ingreso y que no hay recibos pendientes de cruzar en Odoo.
         </label>
         <button type="submit" disabled={!confirmed || !plan.balanced || busy} className={button}>
           <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />{busy ? 'Verificando saldos en Odoo…' : 'Verificar saldos y descargar Excel de revisión'}
