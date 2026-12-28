@@ -1,14 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Building2, Loader2, Percent, ReceiptText, ShoppingBag } from 'lucide-react';
 import KpiCard from '@/components/ui/KpiCard';
 import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
-import { formatMoney, formatMoneyShort } from '@/lib/gerencia/formato';
+import { formatMoney, formatMoneyShort, toDisplayName } from '@/lib/gerencia/formato';
 import { PERIOD_PRESETS, presetRange, type PeriodPreset } from '@/lib/gerencia/periodos';
-import type { PlatformAnalytics } from '@/lib/plataforma/analitica';
+import { PLATFORM_CLIENT_STATUS, sharePercent, type PlatformAnalytics, type PlatformClient } from '@/lib/plataforma/analitica';
 import { cn } from '@/lib/utils';
 import ExcelGerencia from './ExcelGerencia';
+import styles from './ProductosCliente.module.css';
 
 const card = 'rounded-2xl border border-border bg-white p-5';
 const dateLabel = (date: string) => new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
@@ -19,6 +21,50 @@ const monthLabel = (month: string) => {
 const change = (current: number, previous: number) => (previous > 0 ? Math.round((current - previous) / previous * 1000) / 10 : null);
 const trend = (value: number | null, label = 'vs período anterior') => (value === null ? undefined : { value: `${value > 0 ? '+' : ''}${value.toLocaleString('es-CO')} % ${label}`, positive: value >= 0 });
 const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
+
+const cell = 'border-t border-border px-3 py-3 text-right align-top tabular-nums whitespace-nowrap';
+
+/** Cada empresa montada: qué pidió por el portal y cuánto de su compra en Odoo entra por otros canales. */
+function PlatformClients({ clients }: { clients: PlatformClient[] }) {
+  const sum = (get: (client: PlatformClient) => number) => clients.reduce((total, client) => total + get(client), 0);
+  const count = (status: PlatformClient['status']) => clients.filter((client) => client.status === status).length;
+  const [total, portal] = [sum((client) => client.total), sum((client) => client.portal)];
+  return (
+    <div className="space-y-2">
+      <div className={cn(styles.products, 'overflow-auto rounded-2xl border border-border bg-white')} style={{ maxBlockSize: 'min(760px, 80vh)' }} role="region" aria-labelledby="plataforma-directorio" tabIndex={0}>
+        <table className="w-full border-separate border-spacing-0 text-sm">
+          <caption id="plataforma-directorio" className="px-3 py-3 text-left"><span className="font-semibold">Clientes de la plataforma ({clients.length})</span>
+            <span className="mt-1 block text-muted">{count('pidio')} pidieron en el período · {count('sin_pedidos')} han pedido antes, pero no en el período · {count('nunca')} nunca han pedido</span>
+          </caption>
+          <thead className="sticky top-0 z-10 bg-background-light text-muted"><tr>
+            <th scope="col" className="px-3 py-3 text-left font-medium">Cliente</th><th scope="col" className="px-3 py-3 text-left font-medium">Situación</th>
+            {['Pedidos', 'Último pedido', 'Facturado por plataforma', 'Otros canales', 'Compra total', '% plataforma'].map((label) => <th key={label} scope="col" className="px-3 py-3 text-right font-medium">{label}</th>)}
+          </tr></thead>
+          <tbody>{clients.map((client) => (
+            <tr key={client.id}>
+              <th scope="row" className="min-w-52 border-t border-border px-3 py-3 text-left align-top font-medium"><Link href={`/dashboard/clientes/${client.id}`} className="underline underline-offset-4">{client.name}</Link>
+                <span className="block text-xs font-normal text-muted">{client.advisor ? toDisplayName(client.advisor) : 'Sin asesora asignada'}</span></th>
+              <td data-label="Situación" className="border-t border-border px-3 py-3 align-top">{PLATFORM_CLIENT_STATUS[client.status]}</td>
+              <td data-label="Pedidos" className={cell}>{client.orders}{client.orders > 0 && <span className="block text-xs text-muted">{formatMoney(client.ordersValue)}</span>}</td>
+              <td data-label="Último pedido" className={cell}>{client.lastOrder ? dateLabel(client.lastOrder) : '—'}</td>
+              <td data-label="Facturado por plataforma" className={cell}>{formatMoney(client.portal)}</td>
+              <td data-label="Otros canales" className={cell}>{formatMoney(client.other)}</td>
+              <td data-label="Compra total" className={cn(cell, 'font-semibold')}>{formatMoney(client.total)}</td>
+              <td data-label="% plataforma" className={cell}>{percent(client.sharePercent)}</td>
+            </tr>
+          ))}</tbody>
+          <tfoot><tr className="font-semibold">
+            <th scope="row" colSpan={2} className="border-t border-border px-3 py-3 text-left">Total</th>
+            <td data-label="Pedidos" className={cell}>{sum((client) => client.orders)}</td><td className={cell} />
+            <td data-label="Facturado por plataforma" className={cell}>{formatMoney(portal)}</td><td data-label="Otros canales" className={cell}>{formatMoney(sum((client) => client.other))}</td>
+            <td data-label="Compra total" className={cell}>{formatMoney(total)}</td><td data-label="% plataforma" className={cell}>{percent(sharePercent(portal, total))}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+      <p className="text-xs text-muted">Compra total: facturas de Odoo sin IVA, menos notas crédito, de cada empresa montada. «Otros canales» es lo que compró sin un pedido del portal.</p>
+    </div>
+  );
+}
 
 /** Analítica · Plataforma B2B: pedidos aprobados en el portal y lo que de ellos se facturó en Odoo, con su peso en la venta total. */
 export default function AnaliticaPlataforma() {
@@ -77,6 +123,7 @@ export default function AnaliticaPlataforma() {
         {(preset !== 'personalizado' || (custom.from === applied.from && custom.to === applied.to)) &&
           <ExcelGerencia key={key} name={`Plataforma_B2B_${applied.from}_${applied.to}`}
             source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildPlatformExcel(data) }} />}
+        <Link href={`/dashboard/gerencia?${new URLSearchParams({ desde: applied.from, hasta: applied.to, unidad: 'plataforma' })}`} className="inline-block text-sm font-medium text-primary underline underline-offset-4">Ver utilidad, productos y facturas de la plataforma</Link>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard title="Facturado en Odoo desde la plataforma" value={formatMoney(data.invoiced.portal)} subtitle="Facturas de pedidos del portal, sin IVA y menos notas crédito" trend={trend(change(data.invoiced.portal, data.invoiced.previousPortal))} icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Participación en las ventas" value={percent(data.invoiced.sharePercent)} subtitle={`De ${formatMoneyShort(data.invoiced.total)} facturados en Odoo · período anterior ${percent(data.invoiced.previousSharePercent)}`} icon={<Percent className="h-5 w-5" aria-hidden="true" />} />
@@ -84,6 +131,7 @@ export default function AnaliticaPlataforma() {
           <KpiCard title="Empresas que pidieron" value={String(data.orders.companies)} subtitle={`Período anterior: ${data.orders.previous.companies}`} icon={<Building2 className="h-5 w-5" aria-hidden="true" />} />
         </div>
         <p className="text-xs text-muted">Fuentes: pedidos aprobados en la plataforma (por fecha de creación) y facturas publicadas en Odoo vinculadas a esos pedidos (por fecha de factura). Un pedido se factura después de aprobarse, así que ambas cifras no tienen por qué coincidir en el mismo período.</p>
+        <PlatformClients clients={data.clients} />
         {data.warnings.map((warning) => <p key={warning} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
 
         <figure className={card}>

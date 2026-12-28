@@ -3,12 +3,12 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { authenticate, readGroup } from '@/lib/odoo/client';
 import { getServerOdooConfig } from '@/lib/odoo/serverConfig';
-import { roundCurrency } from '@/lib/comisiones/bonoPlataforma';
+import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { previousFinancialRange, type FinancialRange } from '@/lib/gerencia/finanzas';
-import { FinancialDataError, getOdooReportCompany } from '@/lib/gerencia/finanzas.server';
+import { FinancialDataError, getOdooReportCompany, readIds } from '@/lib/gerencia/finanzas.server';
 import {
-  buildPlatformMonths, isPlatformOrder, monthsEnding, orderDate, sharePercent, summarizeOrders, topOrderCompanies,
-  type PlatformAnalytics, type PortalOrderRow,
+  buildPlatformClients, buildPlatformMonths, isPlatformOrder, monthsEnding, orderDate, sharePercent, summarizeOrders, topOrderCompanies,
+  type PlatformAnalytics, type PlatformCompany, type PortalOrderRow,
 } from './analitica';
 
 type Row = Record<string, unknown>;
@@ -29,6 +29,24 @@ async function loadPortalOrders(admin: SupabaseClient): Promise<PortalOrderRow[]
   }
 }
 
+type CompanyRow = { id: string; nombre: string; odoo_partner_id: number; created_at: string };
+type AdvisorRow = { empresa_id: string; usuario: { nombre: string | null; apellido: string | null } | { nombre: string | null; apellido: string | null }[] | null };
+
+async function loadCompanies(admin: SupabaseClient): Promise<(CompanyRow & { advisor: string | null })[]> {
+  const [companies, advisors] = await Promise.all([
+    admin.from('empresas').select('id, nombre, odoo_partner_id, created_at').order('nombre').limit(1000),
+    admin.from('asesor_empresas').select('empresa_id, usuario:usuarios(nombre, apellido)').eq('activo', true).limit(1000),
+  ]);
+  if (companies.error || advisors.error) throw new FinancialDataError('No se pudieron leer las empresas de la plataforma.');
+  const names = new Map<string, string[]>();
+  for (const row of (advisors.data ?? []) as AdvisorRow[]) {
+    const user = Array.isArray(row.usuario) ? row.usuario[0] : row.usuario;
+    const name = [user?.nombre, user?.apellido].filter(Boolean).join(' ');
+    if (name) names.set(row.empresa_id, [...(names.get(row.empresa_id) ?? []), name]);
+  }
+  return ((companies.data ?? []) as CompanyRow[]).map((row) => ({ ...row, advisor: names.get(row.id)?.join(', ') ?? null }));
+}
+
 /**
  * Plataforma B2B en un período: pedidos aprobados en el portal y lo facturado en Odoo desde esos pedidos
  * (líneas de factura vinculadas a sus órdenes de venta, menos notas crédito), con su participación en la venta total.
@@ -37,16 +55,11 @@ async function loadPortalOrders(admin: SupabaseClient): Promise<PortalOrderRow[]
 export async function getPlatformAnalytics(admin: SupabaseClient, range: FinancialRange): Promise<PlatformAnalytics> {
   const previousRange = previousFinancialRange(range);
   const months = monthsEnding(range.to.slice(0, 7), 6);
-  const orders = await loadPortalOrders(admin);
+  const [orders, companies] = await Promise.all([loadPortalOrders(admin), loadCompanies(admin)]);
   const portalOrderIds = [...new Set(orders.map((order) => Number(order.odoo_sale_order_id)).filter((id) => Number.isSafeInteger(id) && id > 0))];
   const inRange = orders.filter((order) => inside(orderDate(order), range));
   const companyIds = [...new Set(inRange.filter(isPlatformOrder).map((order) => order.empresa_id))];
-  const names = new Map<string, string>();
-  if (companyIds.length) {
-    const { data, error } = await admin.from('empresas').select('id, nombre').in('id', companyIds);
-    if (error) throw new FinancialDataError('No se pudieron leer las empresas de la plataforma.');
-    for (const company of data ?? []) names.set(company.id, company.nombre);
-  }
+  const names = new Map(companies.map((company) => [company.id, company.nombre]));
 
   const config = await getServerOdooConfig();
   if (!config) throw new FinancialDataError('No está configurada la conexión Odoo.', 503);
@@ -62,7 +75,14 @@ export async function getPlatformAnalytics(admin: SupabaseClient, range: Financi
   const portal = (from: string, to: string, groupby: string[]) => (portalOrderIds.length
     ? readGroup('account.move.line', portalLines(from, to), ['balance:sum'], groupby, { session }) : Promise.resolve([] as Row[]));
   const evolutionFrom = `${months[0]}-01`;
-  const [portalRange, portalPrevious, portalClients, portalMonths, totalRange, totalPrevious, totalMonths] = await Promise.all([
+  // Las facturas se agrupan por cliente comercial: la empresa puede estar vinculada a uno de sus contactos.
+  const partners = await readIds(session, 'res.partner', companies.map((row) => Number(row.odoo_partner_id)), ['id', 'commercial_partner_id']);
+  const customerByPartner = new Map(partners.map((row) => [Number(row.id), relationId(row.commercial_partner_id)]));
+  const platformCompanies: PlatformCompany[] = companies.map((row) => ({
+    id: row.id, name: row.nombre, advisor: row.advisor, customerId: customerByPartner.get(Number(row.odoo_partner_id)) ?? null, registered: getBogotaCalendarDate(new Date(row.created_at)),
+  }));
+  const customerIds = [...new Set(platformCompanies.flatMap((row) => row.customerId ?? []))];
+  const [portalRange, portalPrevious, portalClients, portalMonths, totalRange, totalPrevious, totalMonths, customerSales] = await Promise.all([
     portal(range.from, range.to, ['company_id']),
     portal(previousRange.from, previousRange.to, ['company_id']),
     portal(range.from, range.to, ['partner_id']),
@@ -70,6 +90,7 @@ export async function getPlatformAnalytics(admin: SupabaseClient, range: Financi
     readGroup('account.move', allSales(range.from, range.to), ['amount_untaxed_signed:sum'], ['company_id'], { session }),
     readGroup('account.move', allSales(previousRange.from, previousRange.to), ['amount_untaxed_signed:sum'], ['company_id'], { session }),
     readGroup('account.move', allSales(evolutionFrom, range.to), ['amount_untaxed_signed:sum'], ['invoice_date:month'], { session }),
+    readGroup('account.move', [...allSales(range.from, range.to), ['commercial_partner_id', 'in', customerIds]], ['amount_untaxed_signed:sum'], ['commercial_partner_id'], { session }),
   ]);
   const byMonth = (rows: Row[], sum: (rows: Row[]) => number) => {
     const values = new Map<string, number>();
@@ -90,6 +111,14 @@ export async function getPlatformAnalytics(admin: SupabaseClient, range: Financi
   if (pendingApproval) warnings.push(`${pendingApproval} ${pendingApproval === 1 ? 'pedido del período sigue' : 'pedidos del período siguen'} en aprobación; cuentan cuando se aprueben.`);
   if (withoutOdoo) warnings.push(`${withoutOdoo} ${withoutOdoo === 1 ? 'pedido aprobado no tiene' : 'pedidos aprobados no tienen'} orden de venta en Odoo, así que su facturación no se puede rastrear.`);
 
+  const byCustomer = (rows: Row[], field: string, sum: (rows: Row[]) => number) => new Map(rows.flatMap((row) => {
+    const id = relationId(row[field]);
+    return id === null ? [] : [[id, sum([row])] as const];
+  }));
+  const clients = buildPlatformClients(platformCompanies, orders, range, byCustomer(customerSales, 'commercial_partner_id', moveSales), byCustomer(portalClients, 'partner_id', lineSales));
+  const unassigned = roundCurrency(portalTotal - clients.reduce((sum, client) => sum + client.portal, 0));
+  if (unassigned) warnings.push(`${unassigned.toLocaleString('es-CO', { style: 'currency', currency: 'COP' })} facturados desde pedidos del portal están a nombre de un cliente que no corresponde a una empresa de la plataforma. No aparecen en la tabla de clientes.`);
+
   return {
     range, previousRange, generatedAt: new Date().toISOString(),
     orders: {
@@ -103,6 +132,7 @@ export async function getPlatformAnalytics(admin: SupabaseClient, range: Financi
         .map((row) => ({ partnerId: relationId(row.partner_id), name: relationName(row.partner_id) ?? 'Cliente sin identificar', net: lineSales([row]) }))
         .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name, 'es')),
     },
+    clients,
     monthly: buildPlatformMonths(months, orders, byMonth(portalMonths, lineSales), byMonth(totalMonths, moveSales), range.to),
     warnings,
   };

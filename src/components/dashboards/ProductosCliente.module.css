@@ -3,7 +3,7 @@
 }
 
 @container (max-width: 46rem) {
-  .products :is(table, tbody, caption, tr, th, td) {
+  .products :is(table, tbody, tfoot, caption, tr, th, td) {
     display: block;
   }
 

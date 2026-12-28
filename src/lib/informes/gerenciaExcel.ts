@@ -1,14 +1,17 @@
 import writeExcelFile, { type FileContent, type Row, type Sheet } from 'write-excel-file/universal';
+import { roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { REGULAR_COMMISSION_LABELS } from '@/lib/comisiones/habitual';
 import type { OpenBalanceReport } from '@/lib/gerencia/cartera';
 import {
   BUSINESS_UNIT_LABELS, businessUnit, type BusinessUnitSummary, type FinancialGroup,
   type FinancialRange, type FinancialReport, type FinancialTotals,
 } from '@/lib/gerencia/finanzas';
+import type { PackagingReport, PackagingRow } from '@/lib/gerencia/empaques';
 import { formatDateTimeBogota } from '@/lib/gerencia/formato';
+import type { CustomerSales, CustomerSalesList } from '@/lib/gerencia/productosCliente';
 import type { AdvisorPerformanceReport } from '@/lib/gerencia/rendimientoAsesoras.server';
 import type { ExecutiveSummary, PeriodKpi } from '@/lib/gerencia/resumen';
-import type { PlatformAnalytics } from '@/lib/plataforma/analitica';
+import { PLATFORM_CLIENT_STATUS, type PlatformAnalytics } from '@/lib/plataforma/analitica';
 
 type Tab = Sheet<FileContent>;
 const cop = (value: number | null) => value === null ? null : { value, format: '"$" #,##0.00;[Red]-"$" #,##0.00;0' };
@@ -41,9 +44,9 @@ function table(sheet: string, labels: string[], widths: number[], rows: Row[]): 
 }
 
 function units(rows: BusinessUnitSummary[]) {
-  return table('Unidades', ['Unidad', 'Venta neta', 'Venta anterior', 'Costo', 'Utilidad bruta', 'Margen', 'Líneas sin costo verificado'],
-    [30, 22, 22, 22, 22, 15, 25], rows.map(r => [
-      BUSINESS_UNIT_LABELS[r.unit], cop(r.netSales), cop(r.previousSales), cop(r.cost), cop(r.profit), pct(r.marginPercent), r.missingCostLines,
+  return table('Unidades', ['Unidad', 'Venta neta', 'Venta anterior', 'Costo', 'Utilidad bruta', 'Margen', 'Clientes', 'Líneas sin costo verificado'],
+    [30, 22, 22, 22, 22, 15, 14, 25], rows.map(r => [
+      BUSINESS_UNIT_LABELS[r.unit], cop(r.netSales), cop(r.previousSales), cop(r.cost), cop(r.profit), pct(r.marginPercent), r.clientCount, r.missingCostLines,
     ]));
 }
 
@@ -129,10 +132,49 @@ export function buildPlatformExcel(r: PlatformAnalytics) {
       ['Pedidos anteriores', orders.previous.count], ['Empresas anteriores', orders.previous.companies], ['Facturado B2B anterior', cop(invoiced.previousPortal)],
       ['Venta neta Odoo anterior', cop(invoiced.previousTotal)], ['Participación anterior', pct(invoiced.previousSharePercent)],
     ], ['Pedidos por fecha de creación en Bogotá. Facturas menos notas crédito por fecha de factura. Las dos listas pueden diferir y no se suman.', ...r.warnings]),
+    table('Clientes', ['Cliente', 'Asesora', 'Situación', 'Pedidos', 'Valor de pedidos', 'Último pedido', 'Facturado por plataforma', 'Otros canales', 'Compra total', '% plataforma'],
+      [48, 36, 28, 13, 22, 18, 26, 22, 22, 17], r.clients.map(c => [
+        c.name, c.advisor, PLATFORM_CLIENT_STATUS[c.status], c.orders, cop(c.ordersValue), date(c.lastOrder), cop(c.portal), cop(c.other), cop(c.total), pct(c.total > 0 ? c.portal / c.total * 100 : null),
+      ])),
     table('Pedidos por empresa', ['Empresa', 'Pedidos aprobados', 'Valor de pedidos'], [55, 22, 25], orders.topCompanies.map(c => [c.name, c.count, cop(c.value)])),
     table('Facturado por cliente', ['Cliente de factura', 'ID Odoo', 'Venta neta B2B'], [55, 16, 25], invoiced.topClients.map(c => [c.name, c.partnerId, cop(c.net)])),
     table('Últimos 6 meses', ['Mes', 'Pedidos', 'Valor de pedidos', 'Venta neta B2B', 'Venta total Odoo', 'Participación'], [17, 14, 23, 23, 23, 19],
       r.monthly.map(m => [m.month, m.orders, cop(m.ordersValue), cop(m.portalInvoiced), cop(m.totalSales), pct(m.sharePercent)])),
+  ]);
+}
+
+function packagingLines(sheet: string, rows: PackagingRow[]) {
+  return table(sheet, ['Fecha', 'Cliente', 'Marca o café', 'Producto', 'Cantidad', 'Gramaje', 'Costo', 'Venta', 'Utilidad', 'Tipo', 'Documento', 'Pedido', 'SKU', 'Categoría Odoo', 'Vendedor'],
+    [14, 42, 32, 66, 13, 24, 19, 19, 19, 16, 20, 15, 16, 52, 32], rows.map(r => [
+      date(r.date), r.client, r.brand, r.product, r.quantity, r.weight, cop(r.cost), cop(r.sale), cop(r.profit), r.credit ? 'Nota crédito' : 'Factura', r.document, r.order, r.sku, r.category, r.advisor,
+    ]));
+}
+
+export function buildPackagingExcel(r: PackagingReport) {
+  return workbook([
+    summary('Soluciones de Empaques', r.generatedAt, [
+      ['Compañía', r.company], ['Período', period(r.range)], ['Venta neta', cop(r.totals.sales)], ['Costo', cop(r.totals.cost)], ['Utilidad bruta', cop(r.totals.profit)],
+      ['Margen', pct(r.totals.marginPercent)], ['Clientes', r.totals.clients], ['Documentos', r.totals.documents], ['Líneas', r.totals.lines],
+      ['Período anterior', period(r.previousRange)], ['Venta neta anterior', cop(r.previous.sales)], ['Utilidad bruta anterior', cop(r.previous.profit)],
+      ['Por definir · venta fuera de la categoría', cop(r.relatedTotals.sales)], ['Por definir · utilidad', cop(r.relatedTotals.profit)],
+    ], [
+      'La marca y el gramaje se leen de la descripción y del producto en Odoo. Vacío: Odoo no lo registra. Dentro de una factura, la marca de la impresión se aplica también a la bolsa.',
+      'La hoja Por definir reúne servicios, envíos y bolsas que Odoo tiene en otra categoría. No suman en los totales de Empaques.',
+    ]),
+    packagingLines('Empaques', r.rows), packagingLines('Por definir', r.related),
+  ]);
+}
+
+/** `rows` son los clientes visibles: el archivo respeta la búsqueda y el filtro de plataforma. */
+export function buildCustomersExcel(r: CustomerSalesList, rows: CustomerSales[]) {
+  return workbook([
+    summary('Ventas por cliente', r.generatedAt, [
+      ['Compañía', r.company], ['Período', period(r.range)], ['Clientes en el archivo', rows.length], ['Clientes con ventas en el período', r.customers.length],
+      ['Venta neta sin IVA', cop(roundCurrency(rows.reduce((sum, c) => sum + c.netSales, 0)))], ['En la plataforma', rows.filter(c => c.inPortal).length], ['Solo en Odoo', rows.filter(c => !c.inPortal).length],
+    ], ['Facturas publicadas en Odoo por fecha de factura, menos notas crédito. No incluye costos.']),
+    table('Clientes', ['Cliente', 'NIT', 'Plataforma', 'Vendedor en Odoo', 'Venta neta sin IVA', 'Total con impuestos', 'Facturas', 'Notas crédito', 'Última factura'],
+      [52, 18, 18, 36, 23, 23, 13, 16, 18], rows.map(c => [c.name, c.vat, c.inPortal ? 'Sí' : 'No', c.advisor, cop(c.netSales), cop(c.totalWithTax), c.invoiceCount, c.creditCount, date(c.lastInvoiceDate)])),
+    table('Mes a mes', ['Cliente', ...r.months, 'Total'], [52, ...r.months.map(() => 19), 21], rows.map(c => [c.name, ...c.months.map(cop), cop(c.netSales)])),
   ]);
 }
 

@@ -3,6 +3,14 @@ import { escapeCsvCell } from '@/lib/informes/pedidos';
 import { lastDayOfMonth, shiftMonth, type PeriodRange } from './resumen';
 
 export interface CustomerSearchResult { id: number; name: string; vat: string | null; pricelistName: string | null; lastInvoiceDate: string | null }
+/** Cliente facturado en el período, esté o no en la plataforma. `months` sigue el orden de `CustomerSalesList.months`. */
+export interface CustomerSales {
+  id: number; name: string; vat: string | null; advisor: string | null; inPortal: boolean;
+  invoiceCount: number; creditCount: number; netSales: number; totalWithTax: number; lastInvoiceDate: string | null; months: number[];
+}
+export interface CustomerSalesList {
+  company: string; range: { from: string; to: string }; generatedAt: string; months: string[]; netSales: number; customers: CustomerSales[];
+}
 export interface CustomerProduct {
   productId: number;
   sku: string | null;
@@ -138,6 +146,12 @@ export function summarizeCustomerProducts(lines: readonly CustomerInvoiceLine[],
 }
 
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+export function filterCustomers(customers: readonly CustomerSales[], query: string, portal: 'todos' | 'plataforma' | 'odoo' = 'todos'): CustomerSales[] {
+  const words = normalize(query).split(' ').filter(Boolean);
+  return customers.filter(customer => (portal === 'todos' || customer.inPortal === (portal === 'plataforma'))
+    && words.every(word => normalize(`${customer.name} ${customer.vat ?? ''}`).includes(word)));
+}
 
 /** Busca dentro de los productos del cliente por nombre o SKU; todas las palabras deben aparecer, sin importar tildes ni mayúsculas. */
 export function filterCustomerProducts(products: readonly CustomerProduct[], query: string): CustomerProduct[] {

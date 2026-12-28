@@ -58,6 +58,6 @@ test('historial de compras: últimos 12 meses en hora de Bogotá y acceso por ro
   assert.equal(odooDateTimeToBogotaDate(false), null);
   for (const role of ['asesor', 'direccion', 'compras', 'super_admin'] as const) assert.equal(canAccessDashboardPath(role, '/dashboard/compras'), true);
   for (const role of ['comprador', 'aprobador', 'editor_contenido'] as const) assert.equal(canAccessDashboardPath(role, '/dashboard/compras'), false);
-  for (const path of ['/dashboard/pedidos', '/dashboard/catalogo']) assert.equal(canAccessDashboardPath('compras', path), true);
-  for (const path of ['/dashboard/leads', '/admin/leads', '/dashboard/gerencia', '/dashboard/comisiones']) assert.equal(canAccessDashboardPath('compras', path), false);
+  for (const path of ['/dashboard/pedidos', '/dashboard/catalogo', '/dashboard/productos-cliente']) assert.equal(canAccessDashboardPath('compras', path), true);
+  for (const path of ['/dashboard/leads', '/admin/leads', '/dashboard/gerencia', '/dashboard/gerencia/empaques', '/dashboard/gerencia/plataforma', '/dashboard/comisiones']) assert.equal(canAccessDashboardPath('compras', path), false);
 });

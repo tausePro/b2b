@@ -63,6 +63,7 @@ const ROLE_PATH_PREFIXES: Record<UserRole, string[]> = {
   ],
   compras: [
     '/dashboard/compras',
+    '/dashboard/productos-cliente',
     '/dashboard/pedidos',
     '/dashboard/catalogo',
     '/dashboard/perfil',
