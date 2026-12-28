@@ -35,7 +35,7 @@ test('menú agrupado: Dirección ve Gerencia, Comercial, Operación y Sistema co
   const groups = buildMenuGroups(['direccion']);
   assert.deepEqual(groups.map(group => group.label), ['Gerencia', 'Comercial', 'Operación', 'Sistema']);
   assert.deepEqual(groups[0].items.map(item => item.label), ['Resumen Ejecutivo', 'Analítica Ventas', 'Cartera', 'Comisiones', 'Presupuestos', 'Liquidación plataforma']);
-  assert.deepEqual(groups[1].items.map(item => item.label), ['Tablero comercial', 'Clientes', 'Leads', 'Productos por cliente', 'Equipo Ventas']);
+  assert.deepEqual(groups[1].items.map(item => item.label), ['Tablero comercial', 'Clientes', 'Leads', 'Ventas por cliente', 'Equipo Ventas']);
   assert.equal(groups[3].items.find(item => item.label === 'Alertas')?.badge, 'notificaciones');
 });
 
@@ -69,7 +69,7 @@ test('barra inferior del celular: Gerencia según la propuesta y cada destino pe
   assert.equal(buildMenuGroups(['asesor']).flatMap(group => group.items).some(item => item.href === '/dashboard/catalogo'), false);
   assert.equal(canAccessDashboardPath('asesor', '/dashboard/catalogo'), false);
   assert.deepEqual(buildMobileDestinations(['cartera']).map(item => item.label), ['Dashboard', 'Cartera']);
-  assert.deepEqual(buildMobileDestinations(['compras']).map(item => item.label), ['Compras', 'Pedidos', 'Catálogo']);
+  assert.deepEqual(buildMobileDestinations(['compras']).map(item => item.label), ['Compras', 'Pedidos', 'Catálogo', 'Ventas']);
   for (const role of ['super_admin', 'direccion', 'asesor', 'compras', 'cartera', 'contabilidad'] as UserRole[]) {
     for (const item of buildMobileDestinations([role])) assert.equal(canAccessDashboardPath(role, item.href), true, `${role} → ${item.href}`);
   }

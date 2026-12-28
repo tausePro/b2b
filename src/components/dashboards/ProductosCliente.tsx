@@ -7,6 +7,7 @@ import { presetRange } from '@/lib/gerencia/periodos';
 import {
   filterCustomerProducts, pricelistName, type CustomerProduct, type CustomerProductsReport, type CustomerSearchResult,
 } from '@/lib/gerencia/productosCliente';
+import ClientesOdoo from './ClientesOdoo';
 import VentasCliente, { formatPrice } from './VentasCliente';
 import styles from './ProductosCliente.module.css';
 
@@ -126,8 +127,8 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground"><PackageSearch className="h-6 w-6 text-primary" aria-hidden="true" />Productos por cliente</h1>
-        <p className="mt-1 text-sm text-muted">Consulta ventas, cantidades y precios por factura de Odoo. Descarga el informe en Excel o PDF. Las asesoras ven solo sus clientes asignados.</p>
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground"><PackageSearch className="h-6 w-6 text-primary" aria-hidden="true" />Ventas por cliente</h1>
+        <p className="mt-1 text-sm text-muted">Todos los clientes de Odoo, aunque no estén en la plataforma. Abre un cliente para ver sus ventas, productos y precios por factura, y descargar el informe en Excel o PDF. Las asesoras ven solo sus clientes asignados.</p>
       </header>
 
       {!detail && <>
@@ -142,20 +143,21 @@ export default function ProductosCliente({ initialCustomerId = null }: { initial
         {currentResults?.data && (
           <div className="overflow-x-auto rounded-xl border border-border bg-white" role="region" aria-labelledby="clientes-resultados" tabIndex={0}>
             <table className="w-full text-sm">
-              <caption id="clientes-resultados" className="px-4 py-3 text-left font-semibold">Clientes encontrados (máximo 20)</caption>
+              <caption id="clientes-resultados" className="px-4 py-3 text-left font-semibold">Resultados en todo Odoo{currentResults.data.length >= 50 ? ' · los 50 con factura más reciente; escribe más del nombre para acotar' : ''}</caption>
               <thead className="bg-background-light"><tr><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Cliente</th><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Tarifa en Odoo</th><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Última factura</th><th scope="col" className="px-4 py-3"><span className="sr-only">Acción</span></th></tr></thead>
               <tbody>{currentResults.data.map(customer => (
                 <tr key={customer.id} className="border-t border-border">
                   <th scope="row" className="px-4 py-3 text-left font-medium">{customer.name}<span className="mt-1 block text-xs font-normal text-muted">NIT: {customer.vat ?? 'No registrado'}</span></th>
                   <td className="px-4 py-3">{customer.pricelistName ?? '—'}</td>
                   <td className="px-4 py-3">{formatDate(customer.lastInvoiceDate)}</td>
-                  <td className="px-4 py-3 text-right"><button type="button" className={button} onClick={() => setDetail({ id: customer.id, from: '', to: '' })}>Ver productos</button></td>
+                  <td className="px-4 py-3 text-right"><button type="button" className={button} onClick={() => setDetail({ id: customer.id, from: '', to: '' })}>Ver informe</button></td>
                 </tr>
               ))}</tbody>
             </table>
             {currentResults.data.length === 0 && <p className="px-4 pb-4 text-sm text-muted">No hay clientes que coincidan con la búsqueda.</p>}
           </div>
         )}
+        <ClientesOdoo query={draft} onSelect={(id, range) => setDetail({ id, ...range })} />
       </>}
 
       {detail && (

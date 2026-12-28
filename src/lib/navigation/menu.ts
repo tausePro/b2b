@@ -52,7 +52,7 @@ export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
       item('Dashboard', '/dashboard', 'dashboard'), item('Mi tablero comercial', '/dashboard/tablero-comercial', 'trending'),
       item('Mis Clientes', '/dashboard/clientes', 'users'),
       item('Bono Plataforma', '/dashboard/comisiones', 'money'), item('Mis leads', '/dashboard/leads', 'userPlus'),
-      item('Productos por cliente', '/dashboard/productos-cliente', 'package'),
+      item('Ventas por cliente', '/dashboard/productos-cliente', 'package'),
     ] },
     { label: 'Operación', items: [
       item('Gestión Pedidos', '/dashboard/gestion-pedidos', 'package'), item('Compras con proveedores', '/dashboard/compras', 'truck'),
@@ -68,7 +68,7 @@ export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
     { label: 'Comercial', items: [
       item('Tablero comercial', '/dashboard/tablero-comercial', 'trending'),
       item('Clientes', '/dashboard/clientes', 'building'), item('Leads', '/dashboard/leads', 'userPlus'),
-      item('Productos por cliente', '/dashboard/productos-cliente', 'package'), item('Equipo Ventas', '/dashboard/equipo', 'users'),
+      item('Ventas por cliente', '/dashboard/productos-cliente', 'package'), item('Equipo Ventas', '/dashboard/equipo', 'users'),
     ] },
     { label: 'Operación', items: [
       item('Pedidos', '/dashboard/pedidos', 'orders'), item('Informes Pedidos', '/dashboard/reportes', 'reports'),
@@ -90,6 +90,7 @@ export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
   compras: [
     { label: 'Operación', items: [
       item('Compras con proveedores', '/dashboard/compras', 'truck'), item('Pedidos', '/dashboard/pedidos', 'orders'), item('Catálogo', '/dashboard/catalogo', 'catalog'),
+      item('Ventas por cliente', '/dashboard/productos-cliente', 'package'),
     ] },
   ],
 };
@@ -123,7 +124,7 @@ export function isMenuItemActive(pathname: string, pattern: string): boolean {
 const SHORT_LABELS: Record<string, string> = {
   'Resumen Ejecutivo': 'Resumen', 'Compras con proveedores': 'Compras', 'Gestión Pedidos': 'Pedidos', 'Mis Clientes': 'Clientes',
   'Bono Plataforma': 'Bono', 'CMS Landing': 'CMS', 'Mis Pedidos': 'Pedidos', 'Panel Admin': 'Admin',
-  'Mi tablero comercial': 'Tablero', 'Tablero comercial': 'Tablero', 'Pagos de clientes': 'Pagos',
+  'Mi tablero comercial': 'Tablero', 'Tablero comercial': 'Tablero', 'Pagos de clientes': 'Pagos', 'Ventas por cliente': 'Ventas',
 };
 
 /** Barra inferior del celular: 4 destinos (Gerencia según la propuesta; los demás, sus primeras opciones del menú). */

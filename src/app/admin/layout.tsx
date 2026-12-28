@@ -87,7 +87,7 @@ const allMenuSections: (MenuSection & { roles?: string[] })[] = [
       { href: '/dashboard/clientes', label: 'Mis clientes', icon: Building2 },
       { href: '/dashboard/gestion-pedidos', label: 'Gestión de pedidos', icon: ClipboardList },
       { href: '/dashboard/comisiones', label: 'Bono Plataforma', icon: BadgeDollarSign },
-      { href: '/dashboard/productos-cliente', label: 'Productos por cliente', icon: Package },
+      { href: '/dashboard/productos-cliente', label: 'Ventas por cliente', icon: Package },
     ],
   },
   {

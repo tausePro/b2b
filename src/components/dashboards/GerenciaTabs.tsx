@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 const TABS = [
   { label: 'Resumen', href: '/dashboard' },
   { label: 'Rentabilidad', href: '/dashboard/gerencia' },
+  { label: 'Plataforma', href: '/dashboard/gerencia/plataforma' },
+  { label: 'Empaques', href: '/dashboard/gerencia/empaques' },
   { label: 'Cartera', href: '/dashboard/cartera' },
   { label: 'Comisiones', href: '/dashboard/comisiones' },
 ] as const;
@@ -22,7 +24,7 @@ export default function GerenciaTabs() {
     <nav aria-label="Secciones de gerencia" className="-mx-1 overflow-x-auto border-b border-border">
       <ul className="flex min-w-max gap-1 px-1">
         {TABS.map(tab => {
-          const active = tab.href === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(tab.href);
+          const active = tab.href === '/dashboard' || tab.href === '/dashboard/gerencia' ? pathname === tab.href : pathname.startsWith(tab.href);
           return (
             <li key={tab.href}>
               <Link

@@ -12,7 +12,7 @@ export const ZERO_RECORDED_COST_ISSUE = 'Mercancía con costo cero en Odoo: la v
 export const PENDING_MARGIN_COMMISSION_ISSUE = 'Comisión pendiente: sin costo verificado no se puede confirmar el margen (menor al 10% paga 0%; en productos generales, entre 10% y 15% paga 0,5%).';
 
 export type FinancialChannel = 'portal' | 'mixed' | 'other';
-export const BUSINESS_UNIT_LABELS = { imprima: 'Imprima sin Empaques', empaques: 'Empaques', pendiente: 'Sin clasificar' } as const;
+export const BUSINESS_UNIT_LABELS = { imprima: 'Imprima tradicional', plataforma: 'Plataforma B2B', empaques: 'Empaques', pendiente: 'Sin clasificar' } as const;
 export type BusinessUnit = keyof typeof BUSINESS_UNIT_LABELS;
 export function isBusinessUnit(value: string): value is BusinessUnit {
   return Object.hasOwn(BUSINESS_UNIT_LABELS, value);
@@ -109,7 +109,7 @@ export interface FinancialCostReview {
 export interface FinancialCompany { id: number; name: string }
 export interface FinancialTrend { date: string; netSales: number; profit: number | null; commission: number | null }
 export interface FinancialAdvisor { id: number; name: string; portalAdvisorId: string | null }
-export interface BusinessUnitSummary extends Pick<FinancialTotals, 'netSales' | 'cost' | 'profit' | 'marginPercent' | 'missingCostLines'> {
+export interface BusinessUnitSummary extends Pick<FinancialTotals, 'netSales' | 'cost' | 'profit' | 'marginPercent' | 'missingCostLines' | 'clientCount' | 'invoiceCount'> {
   unit: BusinessUnit;
   previousSales: number;
 }
@@ -337,10 +337,14 @@ export function summarizeFinancialLines(lines: readonly FinancialLine[]): Financ
   };
 }
 
-/** Una factura puede mezclar unidades. El tramo de comisión no cambia la categoría del producto. */
+/**
+ * Cada línea cuenta en un solo bloque: Empaques por categoría, aunque se pida en el portal; lo demás es Plataforma
+ * si viene de un pedido del portal, o Imprima tradicional. El tramo de comisión no cambia la categoría.
+ */
 export function businessUnit(line: FinancialLine): BusinessUnit {
   if (line.categoryKind === 'packaging') return 'empaques';
-  return line.categoryKind === 'unknown' ? 'pendiente' : 'imprima';
+  if (line.categoryKind === 'unknown') return 'pendiente';
+  return line.channel === 'other' ? 'imprima' : 'plataforma';
 }
 
 function summarizeBusinessUnits(current: FinancialLine[], previous: FinancialLine[]): BusinessUnitSummary[] {
@@ -348,9 +352,9 @@ function summarizeBusinessUnits(current: FinancialLine[], previous: FinancialLin
     const rows = current.filter(line => businessUnit(line) === unit);
     const comparison = previous.filter(line => businessUnit(line) === unit);
     if (unit === 'pendiente' && !rows.length && !comparison.length) return [];
-    const { netSales, cost, profit, marginPercent, missingCostLines } = summarizeFinancialLines(rows);
+    const { netSales, cost, profit, marginPercent, missingCostLines, clientCount, invoiceCount } = summarizeFinancialLines(rows);
     const previousSales = roundCurrency(comparison.reduce((sum, row) => sum + row.netSales, 0));
-    return [{ unit, netSales, cost, profit, marginPercent, missingCostLines, previousSales }];
+    return [{ unit, netSales, cost, profit, marginPercent, missingCostLines, clientCount, invoiceCount, previousSales }];
   });
 }
 

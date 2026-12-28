@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildPlatformMonths, isPlatformOrder, monthsEnding, orderDate, sharePercent, summarizeOrders, topOrderCompanies, type PortalOrderRow,
+  buildPlatformClients, buildPlatformMonths, isPlatformOrder, monthsEnding, orderDate, sharePercent, summarizeOrders, topOrderCompanies, type PortalOrderRow,
 } from '../src/lib/plataforma/analitica';
 
 // Pedidos reales de la plataforma (Supabase), con sus estados y fechas tal como están guardados.
@@ -48,4 +48,21 @@ test('evolución mensual y participación con los totales reales de Odoo de octu
   ]);
   // Con corte al 28 de octubre, el pedido del 29 no entra.
   assert.deepEqual(buildPlatformMonths(['2026-10'], ORDERS, new Map(), new Map(), '2026-10-28').map((month) => [month.orders, month.ordersValue, month.sharePercent]), [[2, 10164380, null]]);
+});
+
+test('clientes de la plataforma: pedidos del portal y compra total en Odoo, sin contar dos veces ni inventar inactividad', () => {
+  // Ventas netas reales de noviembre de 2026 por cliente comercial; pedidos reales de octubre.
+  const companies = [
+    { id: '8f103a8b-6274-49dd-ada6-a8611b1e6a17', name: 'ARIS MINING SEGOVIA', customerId: 17, advisor: 'GLORIA PATRICIA GOMEZ MONCADA', registered: '2026-03-01' },
+    { id: '6241f857-52fc-465c-bbb8-308ce163cc23', name: 'ASOCIACION MUTUAL DE MINEROS EL COGOTE', customerId: 2, advisor: null, registered: '2026-03-01' },
+    { id: '54ce7835-4960-4f86-a7e9-0f347f68db8d', name: 'Empresa con pedidos rechazados y en borrador', customerId: 3, advisor: null, registered: '2026-03-01' },
+  ];
+  const november = { from: '2026-11-01', to: '2026-11-30' };
+  const [aris, cogote, none] = buildPlatformClients(companies, ORDERS, november, new Map([[17, 41659866.72], [2, 9878449]]), new Map([[17, 4489700], [2, 9878449]]));
+  assert.deepEqual([aris.portal, aris.other, aris.total, aris.sharePercent, aris.status, aris.lastOrder], [4489700, 37170166.72, 41659866.72, 10.8, 'sin_pedidos', '2026-10-26']);
+  assert.deepEqual([cogote.other, cogote.sharePercent, cogote.orders], [0, 100, 0]);
+  assert.deepEqual([none.status, none.total, none.sharePercent, none.lastOrder], ['nunca', 0, null, null]);
+  assert.equal(buildPlatformClients(companies, ORDERS, OCTOBER, new Map(), new Map()).filter((client) => client.status === 'pidio').length, 2);
+  // Antes de montarse no aparece como cliente que nunca pidió.
+  assert.equal(buildPlatformClients(companies, [], { from: '2026-02-01', to: '2026-02-28' }, new Map(), new Map()).length, 0);
 });
