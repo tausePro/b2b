@@ -22,8 +22,21 @@ export interface PlatformAnalytics {
     topClients: { partnerId: number | null; name: string; net: number }[];
   };
   monthly: PlatformMonth[];
+  clients: PlatformClient[];
   warnings: string[];
 }
+/** Situación en el período, sin umbrales de inactividad: Gerencia no los ha definido. */
+export type PlatformClientStatus = 'pidio' | 'sin_pedidos' | 'nunca';
+export const PLATFORM_CLIENT_STATUS: Record<PlatformClientStatus, string> = {
+  pidio: 'Pidió en el período', sin_pedidos: 'Sin pedidos en el período', nunca: 'Nunca ha pedido',
+};
+/** Empresa montada en la plataforma: sus pedidos en el portal y toda su compra en Odoo, por el portal o por otros canales. */
+export interface PlatformClient {
+  id: string; name: string; advisor: string | null; status: PlatformClientStatus;
+  orders: number; ordersValue: number; lastOrder: string | null;
+  portal: number; other: number; total: number; sharePercent: number | null;
+}
+export interface PlatformCompany { id: string; name: string; customerId: number | null; advisor: string | null; registered: string }
 
 /** Pedido de plataforma: enviado y aprobado (por el cliente o automático), no rechazado. Mismo criterio de la liquidación. */
 export const isPlatformOrder = (order: Pick<PortalOrderRow, 'estado' | 'fecha_aprobacion'>) => Boolean(order.fecha_aprobacion) && !['rechazado', 'borrador', 'en_aprobacion'].includes(order.estado);
@@ -76,4 +89,23 @@ export function buildPlatformMonths(
       portalInvoiced, totalSales, sharePercent: sharePercent(portalInvoiced, totalSales),
     };
   });
+}
+
+/** `total` y `portal` son ventas netas de Odoo por cliente comercial. Las empresas montadas después del período no aparecen. */
+export function buildPlatformClients(
+  companies: readonly PlatformCompany[], orders: readonly PortalOrderRow[], range: FinancialRange, total: ReadonlyMap<number, number>, portal: ReadonlyMap<number, number>,
+): PlatformClient[] {
+  const byCompany = new Map<string, PortalOrderRow[]>();
+  for (const order of orders) if (isPlatformOrder(order) && orderDate(order) <= range.to) byCompany.set(order.empresa_id, [...(byCompany.get(order.empresa_id) ?? []), order]);
+  return companies.filter((company) => company.registered <= range.to || byCompany.has(company.id)).map((company) => {
+    const placed = byCompany.get(company.id) ?? [];
+    const current = summarizeOrders(placed, range);
+    const sales = total.get(company.customerId ?? -1) ?? 0;
+    const fromPortal = portal.get(company.customerId ?? -1) ?? 0;
+    return {
+      id: company.id, name: company.name, advisor: company.advisor, status: current.count ? 'pidio' as const : placed.length ? 'sin_pedidos' as const : 'nunca' as const,
+      orders: current.count, ordersValue: current.value, lastOrder: placed.map(orderDate).sort().at(-1) ?? null,
+      portal: fromPortal, other: Math.round((sales - fromPortal) * 100) / 100, total: sales, sharePercent: sharePercent(fromPortal, sales),
+    };
+  }).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'es'));
 }

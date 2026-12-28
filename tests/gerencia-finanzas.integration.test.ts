@@ -33,7 +33,9 @@ import {
 import { buildOpenBalanceReport, overdueDays } from '../src/lib/gerencia/cartera';
 import { EXCLUDED_WRITTEN_OFF_MOVES, loadOpenBalanceDataset } from '../src/lib/gerencia/cartera.server';
 import { getProductPurchaseHistory } from '../src/lib/compras/historial.server';
-import { getCustomerProducts } from '../src/lib/gerencia/productosCliente.server';
+import { CUSTOMER_SEARCH_LIMIT, getCustomerProducts, getCustomerSales, searchCustomers } from '../src/lib/gerencia/productosCliente.server';
+import { getPackagingReport } from '../src/lib/gerencia/empaques.server';
+import { getPlatformAnalytics } from '../src/lib/plataforma/analitica.server';
 import { loadExecutiveSummary } from '../src/lib/gerencia/resumen.server';
 import { buildFinancialExcel, buildBalanceExcel } from '../src/lib/informes/gerenciaExcel';
 import { exportControl } from '../src/lib/informes/descargaGerencia';
@@ -965,4 +967,54 @@ test('resumen ejecutivo real: mes cerrado, borradores y pedidos por facturar coi
   assert.equal(summary.toInvoice.orderCount, await searchCount('sale.order', [['company_id', '=', company.id], ['state', '=', 'sale'], ['invoice_status', '=', 'to invoice']], session));
   assert.equal(roundCurrency(summary.toInvoice.byAdvisor.reduce((total, row) => total + row.amount, 0)), summary.toInvoice.untaxed);
   console.log(JSON.stringify({ mesCerrado: closed.month, ventas: closed.sales, utilidad: closed.profit, borradores: summary.drafts.count, porFacturar: summary.toInvoice.untaxed }));
+});
+
+test('ventas por cliente real: aparecen todos los clientes facturados, también los que no están en la plataforma', async () => {
+  const odoo = await getServerOdooConfig();
+  assert.ok(odoo);
+  const session = await authenticate(odoo);
+  const company = await getOdooReportCompany(session);
+  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+  const range = { from: '2026-10-01', to: '2026-11-30' };
+  const list = await getCustomerSales(admin, range);
+  const docs = await boundedSearch(session, 'account.move', [
+    ['company_id', '=', company.id], ['state', '=', 'posted'], ['move_type', 'in', ['out_invoice', 'out_refund']], ['invoice_date', '>=', range.from], ['invoice_date', '<=', range.to],
+  ], ['id', 'commercial_partner_id', 'invoice_date', 'amount_untaxed_signed', 'amount_total_signed'], 20000);
+  assert.equal(list.customers.length, new Set(docs.map(doc => relationId(doc.commercial_partner_id))).size);
+  assert.equal(list.netSales, roundCurrency(docs.reduce((sum, doc) => sum + numeric(doc.amount_untaxed_signed), 0)));
+  assert.equal(list.customers.reduce((sum, row) => sum + row.invoiceCount + row.creditCount, 0), docs.length);
+  assert.deepEqual(list.months, ['2026-10', '2026-11']);
+  list.months.forEach((month, index) => assert.equal(roundCurrency(list.customers.reduce((sum, row) => sum + row.months[index], 0)),
+    roundCurrency(docs.filter(doc => String(doc.invoice_date).startsWith(month)).reduce((sum, doc) => sum + numeric(doc.amount_untaxed_signed), 0))));
+  const outside = list.customers.filter(row => !row.inPortal);
+  assert.ok(outside.length > 0 && outside.length < list.customers.length);
+  for (const customer of outside.slice(0, 5)) {
+    const report = await getCustomerProducts(customer.id, range);
+    assert.deepEqual([report.netSales, report.totalWithTax, report.invoiceCount, report.creditCount], [customer.netSales, customer.totalWithTax, customer.invoiceCount, customer.creditCount]);
+  }
+  // Una asesora solo recibe sus clientes.
+  const own = await getCustomerSales(admin, range, 44);
+  assert.ok(own.customers.length > 0 && own.customers.length < list.customers.length);
+  assert.ok(own.customers.every(row => row.advisor === own.customers[0].advisor));
+  // La búsqueda no recorta por orden alfabético: el más reciente de todas las coincidencias va primero.
+  const matches = await searchCustomers('maria');
+  assert.ok(matches.length > 20 && matches.length <= CUSTOMER_SEARCH_LIMIT);
+  assert.ok(matches.every((row, index) => index === 0 || (matches[index - 1].lastInvoiceDate ?? '') >= (row.lastInvoiceDate ?? '')));
+});
+
+test('Gerencia por separado: Imprima tradicional, Plataforma y Empaques suman el consolidado de noviembre de 2026', async () => {
+  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+  const range = { from: '2026-11-01', to: '2026-11-30' };
+  const report = await getFinancialReport(admin, range, { page: 1 });
+  const [platform, packaging] = [await getPlatformAnalytics(admin, range), await getPackagingReport(admin, range)];
+  assert.equal(roundCurrency(report.businessUnits.reduce((sum, unit) => sum + unit.netSales, 0)), report.totals.netSales);
+  assert.equal(roundCurrency(report.businessUnits.reduce((sum, unit) => sum + unit.profit!, 0)), report.totals.profit);
+  const unit = (name: string) => report.businessUnits.find(row => row.unit === name)!;
+  assert.equal(unit('plataforma').netSales, platform.invoiced.portal);
+  assert.deepEqual([unit('empaques').netSales, unit('empaques').profit, unit('empaques').clientCount], [packaging.totals.sales, packaging.totals.profit, packaging.totals.clients]);
+  assert.equal(roundCurrency(packaging.rows.reduce((sum, row) => sum + row.sale, 0)), packaging.totals.sales);
+  const ids = new Set(packaging.rows.map(row => row.id));
+  assert.ok(packaging.related.every(row => !ids.has(row.id)));
+  assert.equal(roundCurrency(platform.clients.reduce((sum, client) => sum + client.portal, 0)), platform.invoiced.portal);
+  assert.equal(platform.clients.reduce((sum, client) => sum + client.orders, 0), platform.orders.count);
 });

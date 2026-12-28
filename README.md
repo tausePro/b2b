@@ -143,10 +143,18 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 
 ## Productos y ventas por cliente
 
-- "Productos por cliente" (`/dashboard/productos-cliente`) también para asesoras, limitado a sus clientes asignados en Odoo (`res.partner.user_id` = su `odoo_user_id`; el buscador filtra y el detalle responde 403 si el cliente no es suyo; sin vendedor vinculado responde 409). Dirección y Super Admin ven todos.
+- "Ventas por cliente" (`/dashboard/productos-cliente`, antes "Productos por cliente") abre con todos los clientes facturados en Odoo en el período, estén o no en la plataforma: venta neta sin IVA, facturas, notas crédito, última factura y vendedor, con filtro por plataforma, búsqueda y Excel (Clientes y Mes a mes). `GET /api/gerencia/productos-cliente?vista=clientes&desde&hasta`, con lecturas agregadas. **Buscar** consulta además a los que no compraron en esas fechas y ordena todas las coincidencias por última factura antes de mostrar 50.
+- También para asesoras, limitado a sus clientes asignados en Odoo (`res.partner.user_id` = su `odoo_user_id`; el buscador filtra y el detalle responde 403 si el cliente no es suyo; sin vendedor vinculado responde 409). Dirección, Super Admin y Compras ven todos. Sin costos ni márgenes.
 - Por defecto consulta los últimos 12 meses. Atajos **Año a la fecha** (Bogotá) y **Año anterior**, o fechas personalizadas hasta dos años. La venta neta sin IVA de cada documento publicado se comprueba contra la suma de sus líneas (`-balance` en COP). El total con impuestos usa `amount_total_signed`. Las notas crédito restan en su fecha de emisión. El cambio mensual en pesos compara meses consecutivos del rango, incluidos los meses sin movimientos; los cortes parciales se identifican.
 - Por producto: cantidad y venta netas, último precio unitario efectivo sin IVA y promedio ponderado del período (solo facturas). **Ver historial por factura** abre las líneas, con fecha, número, nota crédito o factura, unidad, cantidad, precio y subtotal. No se exponen costos ni márgenes.
 - **Descargar Excel (.xlsx)** contiene Resumen mensual, Productos e Historial. El **PDF** incluye el resumen y los productos, con historial opcional. Ambos usan los datos de la consulta completa, no el filtro de la lupa, y se generan en el navegador sin modificar Odoo. **Archivos CSV para tarifas** conserva el archivo de trabajo y la plantilla para importar en Odoo.
+
+## Gerencia: Imprima tradicional, Plataforma y Empaques por separado
+
+- Cada línea de factura cuenta en una sola unidad: **Empaques** si su categoría está en Soluciones de Empaques (132 y descendientes), aunque se pida en el portal; **Plataforma B2B** si está vinculada a un pedido del portal; **Imprima tradicional** el resto. `unidad=imprima|plataforma|empaques|pendiente`. Las tres suman el consolidado de Odoo; los clientes no se suman, porque uno puede comprar en varias. Noviembre de 2026: 790.724.358,85 + 25.222.890 + 8.748.777 = 824.696.025,85.
+- **Gerencia › Plataforma** (`/dashboard/gerencia/plataforma`): la analítica de la plataforma con la tabla de clientes montados (asesora, situación, pedidos, último pedido, facturado por la plataforma, otros canales, compra total y participación). La situación describe el período; Gerencia no ha definido umbrales de inactividad.
+- **Gerencia › Empaques** (`/dashboard/gerencia/empaques`, `GET /api/gerencia/empaques?desde&hasta`, Dirección y Super Admin): cuadro por línea con fecha, cliente, marca o café, producto, cantidad, gramaje, costo, venta y utilidad, y Excel. La marca se lee de la descripción de la factura (renglón «CAFÉ …» o el texto tras el gramaje en los empaques de impresión digital) y se comparte solo dentro de la misma factura. Si Odoo no la tiene, queda «Sin registrar en Odoo».
+- **Por definir**: líneas fuera de la categoría que parecen de Empaques (SKU 2300…, adaptación de empaque, envíos de Empaques y servicios de la misma factura). No suman; reclasificarlas se decide en Odoo y cambia la comisión.
 
 ## Analítica · Plataforma B2B con facturación en Odoo (v2.14.66)
 
@@ -157,7 +165,7 @@ Conciliación de octubre de 2026: venta 607.606.414,28, costo 400.610.438,47 y u
 
 ## Tablero comercial: detalle por indicador, ventas e informe PDF (v2.14.65)
 
-- Cada número de "Clientes asignados en Odoo" (asignados, compraron este mes, al día, seguimiento, prioritarias, inactivos, sin compras) y "Oportunidades abiertas" abre la lista de esos clientes, con el mismo criterio del número: última compra, ritmo, facturado del mes y de 12 meses, estado, última gestión y enlace a "Productos por cliente". "Alertas sin gestionar" filtra la lista de contacto.
+- Cada número de "Clientes asignados en Odoo" (asignados, compraron este mes, al día, seguimiento, prioritarias, inactivos, sin compras) y "Oportunidades abiertas" abre la lista de esos clientes, con el mismo criterio del número: última compra, ritmo, facturado del mes y de 12 meses, estado, última gestión y enlace a "Ventas por cliente". "Alertas sin gestionar" filtra la lista de contacto.
 - "Qué vendió y a quién" (`GET /api/comercial/tablero/ventas`): facturas del mes en curso con el nombre de la asesora en Odoo, por cliente (participación, facturas y notas crédito) y con sus productos (cantidad y valor). Sin costo ni margen. Suma lo mismo que "Ventas del mes". La asesora solo consulta las suyas y Dirección cualquiera, también desde la vista de equipo.
 - "Generar informe PDF": imprime desde el navegador (Guardar como PDF) un informe con ventas, meta y proyección, clientes, a quién le vendió con sus productos principales, gestión del mes, recuperados y a quién contactar. Sin librerías nuevas.
 
