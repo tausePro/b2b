@@ -31,12 +31,25 @@ test('pagos: extrae las referencias de los comprobantes de CES y ARIS sin repeti
   assert.deepEqual(invoiceReferences('5100012395 INIM23658 14.10.2026\nINIM23510. 7/10/2026 COP\nINIM23512. INIM23510'), ['INIM23658', 'INIM23510', 'INIM23512']);
 });
 
-test('menú agrupado: Dirección ve Gerencia, Comercial, Operación y Sistema como en la propuesta', () => {
+test('menú de Gerencia: cada línea de negocio tiene su grupo, para Dirección y Super Admin', () => {
   const groups = buildMenuGroups(['direccion']);
-  assert.deepEqual(groups.map(group => group.label), ['Gerencia', 'Comercial', 'Operación', 'Sistema']);
-  assert.deepEqual(groups[0].items.map(item => item.label), ['Resumen Ejecutivo', 'Analítica Ventas', 'Cartera', 'Comisiones', 'Presupuestos', 'Liquidación plataforma']);
-  assert.deepEqual(groups[1].items.map(item => item.label), ['Tablero comercial', 'Clientes', 'Leads', 'Ventas por cliente', 'Equipo Ventas']);
-  assert.equal(groups[3].items.find(item => item.label === 'Alertas')?.badge, 'notificaciones');
+  assert.deepEqual(groups.map(group => group.label), ['Gerencia', 'Imprima · Odoo', 'Empaques', 'Plataforma B2B', 'Comercial', 'Sistema']);
+  assert.deepEqual(buildMenuGroups(['super_admin']).map(group => group.label), groups.map(group => group.label));
+  const items = (label: string) => groups.find(group => group.label === label)!.items.map(item => item.href);
+  assert.equal(items('Imprima · Odoo')[0], '/dashboard/gerencia/imprima');
+  assert.deepEqual(items('Plataforma B2B').slice(0, 3), ['/dashboard/gerencia/plataforma', '/dashboard/clientes', '/dashboard/pedidos']);
+  assert.equal(items('Empaques')[0], '/dashboard/gerencia/empaques');
+  // Nada de lo que ya tenía Dirección se pierde al reorganizar.
+  const all = groups.flatMap(group => group.items.map(item => item.href));
+  for (const path of ['', '/analitica', '/cartera', '/comisiones', '/presupuestos', '/liquidacion-plataforma', '/tablero-comercial', '/clientes', '/leads', '/productos-cliente', '/equipo', '/pedidos', '/reportes', '/compras', '/operativo', '/alertas', '/configuracion']) {
+    assert.ok(all.includes(`/dashboard${path}`), path);
+  }
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(groups.at(-1)!.items.find(item => item.label === 'Alertas')?.badge, 'notificaciones');
+  // Al abrir una línea, Rentabilidad no queda marcada.
+  const active = (path: string) => groups.flatMap(group => group.items).filter(item => isMenuItemActive(path, item.activePattern)).map(item => item.label);
+  assert.deepEqual(active('/dashboard/gerencia/empaques'), ['Resumen Empaques']);
+  assert.deepEqual(active('/dashboard/gerencia'), ['Rentabilidad']);
 });
 
 test('menú agrupado: cada opción de cada rol está permitida por sus reglas de acceso', () => {

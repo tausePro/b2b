@@ -14,3 +14,19 @@ export function presetRange(preset: Exclude<PeriodPreset, 'personalizado'>, toda
   const previous = shiftMonth(month, -1);
   return { from: `${previous}-01`, to: lastDayOfMonth(previous) };
 }
+
+/** Atajo que corresponde al rango, para abrir una línea de negocio con el período que se estaba viendo. */
+export function presetOf(range: { from: string; to: string }, today: string): PeriodPreset {
+  const match = PERIOD_PRESETS.find(({ value }) => {
+    if (value === 'personalizado') return false;
+    const preset = presetRange(value, today);
+    return preset.from === range.from && preset.to === range.to;
+  });
+  return match?.value ?? 'personalizado';
+}
+
+/** Período `desde`/`hasta` de la dirección, si es válido. */
+export function rangeFromQuery(params: { get(name: string): string | null }, today: string): { from: string; to: string } | undefined {
+  const [from, to] = [params.get('desde') ?? '', params.get('hasta') ?? ''];
+  return [from, to].every(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))) && from <= to && to <= today ? { from, to } : undefined;
+}

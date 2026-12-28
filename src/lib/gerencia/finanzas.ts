@@ -112,6 +112,7 @@ export interface FinancialAdvisor { id: number; name: string; portalAdvisorId: s
 export interface BusinessUnitSummary extends Pick<FinancialTotals, 'netSales' | 'cost' | 'profit' | 'marginPercent' | 'missingCostLines' | 'clientCount' | 'invoiceCount'> {
   unit: BusinessUnit;
   previousSales: number;
+  topClients: { id: number | null; name: string; netSales: number }[];
 }
 export interface FinancialReport {
   selectedAdvisor?: FinancialAdvisor | null;
@@ -347,6 +348,17 @@ export function businessUnit(line: FinancialLine): BusinessUnit {
   return line.channel === 'other' ? 'imprima' : 'plataforma';
 }
 
+function topUnitClients(lines: readonly FinancialLine[], limit = 5): BusinessUnitSummary['topClients'] {
+  const clients = new Map<string, BusinessUnitSummary['topClients'][number]>();
+  for (const line of lines) {
+    const key = String(line.clientId ?? line.clientName);
+    const client = clients.get(key) ?? { id: line.clientId, name: line.clientName, netSales: 0 };
+    client.netSales = roundCurrency(client.netSales + line.netSales);
+    clients.set(key, client);
+  }
+  return [...clients.values()].sort((a, b) => b.netSales - a.netSales || a.name.localeCompare(b.name, 'es')).slice(0, limit);
+}
+
 function summarizeBusinessUnits(current: FinancialLine[], previous: FinancialLine[]): BusinessUnitSummary[] {
   return (Object.keys(BUSINESS_UNIT_LABELS) as BusinessUnit[]).flatMap(unit => {
     const rows = current.filter(line => businessUnit(line) === unit);
@@ -354,7 +366,7 @@ function summarizeBusinessUnits(current: FinancialLine[], previous: FinancialLin
     if (unit === 'pendiente' && !rows.length && !comparison.length) return [];
     const { netSales, cost, profit, marginPercent, missingCostLines, clientCount, invoiceCount } = summarizeFinancialLines(rows);
     const previousSales = roundCurrency(comparison.reduce((sum, row) => sum + row.netSales, 0));
-    return [{ unit, netSales, cost, profit, marginPercent, missingCostLines, clientCount, invoiceCount, previousSales }];
+    return [{ unit, netSales, cost, profit, marginPercent, missingCostLines, clientCount, invoiceCount, previousSales, topClients: topUnitClients(rows) }];
   });
 }
 

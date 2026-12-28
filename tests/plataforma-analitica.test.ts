@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   buildPlatformClients, buildPlatformMonths, isPlatformOrder, monthsEnding, orderDate, sharePercent, summarizeOrders, topOrderCompanies, type PortalOrderRow,
 } from '../src/lib/plataforma/analitica';
+import { presetOf, rangeFromQuery } from '../src/lib/gerencia/periodos';
 
 // Pedidos reales de la plataforma (Supabase), con sus estados y fechas tal como están guardados.
 const ORDERS: PortalOrderRow[] = [
@@ -65,4 +66,15 @@ test('clientes de la plataforma: pedidos del portal y compra total en Odoo, sin 
   assert.equal(buildPlatformClients(companies, ORDERS, OCTOBER, new Map(), new Map()).filter((client) => client.status === 'pidio').length, 2);
   // Antes de montarse no aparece como cliente que nunca pidió.
   assert.equal(buildPlatformClients(companies, [], { from: '2026-02-01', to: '2026-02-28' }, new Map(), new Map()).length, 0);
+});
+
+test('período del resumen: se conserva al abrir una línea y se descarta si no es válido', () => {
+  const today = '2026-12-28';
+  const params = (query: string) => rangeFromQuery(new URLSearchParams(query), today);
+  assert.deepEqual(params('desde=2026-11-01&hasta=2026-11-30'), { from: '2026-11-01', to: '2026-11-30' });
+  for (const query of ['', 'desde=2026-11-01', 'desde=2026-12-10&hasta=2026-12-01', 'desde=2026-12-01&hasta=2026-12-31', 'desde=2026-13-01&hasta=2026-13-02']) assert.equal(params(query), undefined, query);
+  assert.equal(presetOf({ from: '2026-12-01', to: today }, today), 'mes');
+  assert.equal(presetOf({ from: '2026-11-01', to: '2026-11-30' }, today), 'mes_anterior');
+  assert.equal(presetOf({ from: '2026-01-01', to: today }, today), 'anio');
+  assert.equal(presetOf({ from: '2026-10-01', to: '2026-10-31' }, today), 'personalizado');
 });
