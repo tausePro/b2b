@@ -9,8 +9,6 @@ import { cn } from '@/lib/utils';
 const TABS = [
   { label: 'Resumen', href: '/dashboard' },
   { label: 'Rentabilidad', href: '/dashboard/gerencia' },
-  { label: 'Plataforma', href: '/dashboard/gerencia/plataforma' },
-  { label: 'Empaques', href: '/dashboard/gerencia/empaques' },
   { label: 'Cartera', href: '/dashboard/cartera' },
   { label: 'Comisiones', href: '/dashboard/comisiones' },
 ] as const;

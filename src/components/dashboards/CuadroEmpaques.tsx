@@ -14,29 +14,29 @@ import styles from './ProductosCliente.module.css';
 const quantity = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 const shortDate = (iso: string) => iso.split('-').reverse().join('/');
 const pending = (value: number | null) => (value === null ? 'Pendiente' : formatMoney(value));
-const heading = 'px-3 py-3 text-right font-medium text-muted';
-const cell = 'border-t border-border px-3 py-3 text-right align-top tabular-nums whitespace-nowrap';
-const text = 'border-t border-border px-3 py-3 text-left align-top';
+const heading = 'px-2 py-3 text-right font-medium text-muted';
+const cell = 'border-t border-border px-2 py-3 text-right align-top tabular-nums whitespace-nowrap';
+const text = 'border-t border-border px-2 py-3 text-left align-top';
 
 function Lines({ id, title, rows, totals, showCategory }: { id: string; title: string; rows: PackagingRow[]; totals: PackagingTotals; showCategory?: boolean }) {
   return (
     <div className={`${styles.products} overflow-auto rounded-xl border border-border bg-white`} style={{ maxBlockSize: 'min(760px, 80vh)' }} role="region" aria-labelledby={id} tabIndex={0}>
       <table className="w-full border-separate border-spacing-0 text-sm">
-        <caption id={id} className="px-3 py-3 text-left font-semibold">{title}</caption>
+        <caption id={id} className="px-2 py-3 text-left font-semibold">{title}</caption>
         <thead className="sticky top-0 z-10 bg-background-light"><tr>
-          {['Cliente', 'Fecha', 'Marca o café', 'Producto'].map(label => <th key={label} scope="col" className="px-3 py-3 text-left font-medium text-muted">{label}</th>)}
+          {['Cliente', 'Fecha', 'Marca o café', 'Producto'].map(label => <th key={label} scope="col" className="px-2 py-3 text-left font-medium text-muted">{label}</th>)}
           {['Cantidad', 'Gramaje', 'Costo', 'Venta', 'Utilidad'].map(label => <th key={label} scope="col" className={heading}>{label}</th>)}
         </tr></thead>
         <tbody>{rows.map(row => (
           <tr key={row.id}>
-            <th scope="row" className={`${text} min-w-44 font-medium`}>{toDisplayName(row.client)}
+            <th scope="row" className={`${text} min-w-36 font-medium`}>{toDisplayName(row.client)}
               <span className="block text-xs font-normal text-muted">{row.credit ? 'Nota crédito' : 'Factura'} {row.document}{row.order && ` · Pedido ${row.order}`}</span>
             </th>
             <td data-label="Fecha" className={`${text} whitespace-nowrap tabular-nums`}>{shortDate(row.date)}</td>
             <td data-label="Marca o café" className={text}>{row.brand ?? <span className="text-muted">Sin registrar en Odoo</span>}</td>
-            <td data-label="Producto" className={`${text} min-w-56`}>{row.product}{showCategory && <span className="block text-xs text-muted">{row.category}</span>}</td>
+            <td data-label="Producto" className={`${text} min-w-44`}>{row.product}{showCategory && <span className="block text-xs text-muted">{row.category}</span>}</td>
             <td data-label="Cantidad" className={cell}>{quantity.format(row.quantity)}</td>
-            <td data-label="Gramaje" className={cell}>{row.weight ?? '—'}</td>
+            <td data-label="Gramaje" className="border-t border-border px-2 py-3 text-right align-top">{row.weight ?? '—'}</td>
             <td data-label="Costo" className={cell}>{pending(row.cost)}</td>
             <td data-label="Venta" className={cell}>{formatMoney(row.sale)}</td>
             <td data-label="Utilidad" className={cell}>{pending(row.profit)}</td>
@@ -55,11 +55,15 @@ function Lines({ id, title, rows, totals, showCategory }: { id: string; title: s
 }
 
 /** Cuadro mensual de Soluciones de Empaques: cliente, café, producto, gramaje, costo, venta y utilidad de cada línea facturada en Odoo. */
-export default function CuadroEmpaques() {
+export default function CuadroEmpaques({ initialRange }: { initialRange?: { from: string; to: string } }) {
   const [today] = useState(() => getBogotaCalendarDate());
   const month = today.slice(0, 7);
-  const [selected, setSelected] = useState(month);
-  const range = selected === 'anio' ? presetRange('anio', today) : { from: `${selected}-01`, to: selected === month ? today : lastDayOfMonth(selected) };
+  const rangeOf = (value: string) => (value === 'anio' ? presetRange('anio', today) : { from: `${value}-01`, to: value === month ? today : lastDayOfMonth(value) });
+  const [selected, setSelected] = useState(() => {
+    if (!initialRange) return month;
+    return ['anio', initialRange.from.slice(0, 7)].find(value => rangeOf(value).from === initialRange.from && rangeOf(value).to === initialRange.to) ?? 'rango';
+  });
+  const range = selected === 'rango' && initialRange ? initialRange : rangeOf(selected);
   const { from, to } = range;
   const key = `${from}:${to}`;
   const [state, setState] = useState<{ key: string; data?: PackagingReport; error?: string }>();
@@ -89,6 +93,7 @@ export default function CuadroEmpaques() {
           <select value={selected} onChange={event => setSelected(event.target.value)} className="mt-1 block min-h-11 rounded-xl border border-border bg-white px-3 text-sm">
             {Array.from({ length: 13 }, (_, index) => shiftMonth(month, -index)).map(value => <option key={value} value={value}>{formatMonthLong(value)}</option>)}
             <option value="anio">Año a la fecha</option>
+            {initialRange && selected === 'rango' && <option value="rango">{shortDate(initialRange.from)} a {shortDate(initialRange.to)}</option>}
           </select>
         </label>
       </div>

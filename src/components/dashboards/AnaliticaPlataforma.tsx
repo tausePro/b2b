@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Building2, Loader2, Percent, ReceiptText, ShoppingBag } from 'lucide-react';
+import { BadgeDollarSign, Building2, Loader2, Percent, ReceiptText, ShoppingBag, TrendingUp } from 'lucide-react';
 import KpiCard from '@/components/ui/KpiCard';
 import { getBogotaCalendarDate } from '@/lib/comisiones/bonoPlataforma';
 import { formatMoney, formatMoneyShort, toDisplayName } from '@/lib/gerencia/formato';
-import { PERIOD_PRESETS, presetRange, type PeriodPreset } from '@/lib/gerencia/periodos';
+import type { BusinessUnitSummary } from '@/lib/gerencia/finanzas';
+import { presetRange } from '@/lib/gerencia/periodos';
 import { PLATFORM_CLIENT_STATUS, sharePercent, type PlatformAnalytics, type PlatformClient } from '@/lib/plataforma/analitica';
 import { cn } from '@/lib/utils';
 import ExcelGerencia from './ExcelGerencia';
+import SelectorPeriodo from './SelectorPeriodo';
 import styles from './ProductosCliente.module.css';
 
 const card = 'rounded-2xl border border-border bg-white p-5';
@@ -22,7 +24,7 @@ const change = (current: number, previous: number) => (previous > 0 ? Math.round
 const trend = (value: number | null, label = 'vs período anterior') => (value === null ? undefined : { value: `${value > 0 ? '+' : ''}${value.toLocaleString('es-CO')} % ${label}`, positive: value >= 0 });
 const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
 
-const cell = 'border-t border-border px-3 py-3 text-right align-top tabular-nums whitespace-nowrap';
+const cell = 'border-t border-border px-2 py-3 text-right align-top tabular-nums whitespace-nowrap';
 
 /** Cada empresa montada: qué pidió por el portal y cuánto de su compra en Odoo entra por otros canales. */
 function PlatformClients({ clients }: { clients: PlatformClient[] }) {
@@ -38,11 +40,11 @@ function PlatformClients({ clients }: { clients: PlatformClient[] }) {
           </caption>
           <thead className="sticky top-0 z-10 bg-background-light text-muted"><tr>
             <th scope="col" className="px-3 py-3 text-left font-medium">Cliente</th><th scope="col" className="px-3 py-3 text-left font-medium">Situación</th>
-            {['Pedidos', 'Último pedido', 'Facturado por plataforma', 'Otros canales', 'Compra total', '% plataforma'].map((label) => <th key={label} scope="col" className="px-3 py-3 text-right font-medium">{label}</th>)}
+            {['Pedidos', 'Último pedido', 'Facturado por plataforma', 'Otros canales', 'Compra total', '% plataforma'].map((label) => <th key={label} scope="col" className="px-2 py-3 text-right font-medium">{label}</th>)}
           </tr></thead>
           <tbody>{clients.map((client) => (
             <tr key={client.id}>
-              <th scope="row" className="min-w-52 border-t border-border px-3 py-3 text-left align-top font-medium"><Link href={`/dashboard/clientes/${client.id}`} className="underline underline-offset-4">{client.name}</Link>
+              <th scope="row" className="min-w-44 border-t border-border px-3 py-3 text-left align-top font-medium"><Link href={`/dashboard/clientes/${client.id}`} className="underline underline-offset-4">{client.name}</Link>
                 <span className="block text-xs font-normal text-muted">{client.advisor ? toDisplayName(client.advisor) : 'Sin asesora asignada'}</span></th>
               <td data-label="Situación" className="border-t border-border px-3 py-3 align-top">{PLATFORM_CLIENT_STATUS[client.status]}</td>
               <td data-label="Pedidos" className={cell}>{client.orders}{client.orders > 0 && <span className="block text-xs text-muted">{formatMoney(client.ordersValue)}</span>}</td>
@@ -67,11 +69,11 @@ function PlatformClients({ clients }: { clients: PlatformClient[] }) {
 }
 
 /** Analítica · Plataforma B2B: pedidos aprobados en el portal y lo que de ellos se facturó en Odoo, con su peso en la venta total. */
-export default function AnaliticaPlataforma() {
+export default function AnaliticaPlataforma({ initialRange }: { initialRange?: { from: string; to: string } }) {
   const [today] = useState(() => getBogotaCalendarDate());
-  const [preset, setPreset] = useState<PeriodPreset>('mes');
-  const [custom, setCustom] = useState({ from: '', to: '' });
-  const [applied, setApplied] = useState(() => presetRange('mes', getBogotaCalendarDate()));
+  const [applied, setApplied] = useState(() => initialRange ?? presetRange('mes', today));
+  // Utilidad y costo de la misma línea de negocio. Si fallan, el resto de la plataforma se sigue viendo.
+  const [unit, setUnit] = useState<{ key: string; row: BusinessUnitSummary | null } | null>(null);
   const [state, setState] = useState<{ key: string; data: PlatformAnalytics | null; error: string | null } | null>(null);
   const key = `${applied.from}:${applied.to}`;
 
@@ -87,7 +89,20 @@ export default function AnaliticaPlataforma() {
     return () => controller.abort();
   }, [key, applied.from, applied.to]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/gerencia/finanzas?${new URLSearchParams({ desde: applied.from, hasta: applied.to, vista: 'unidades' })}`, { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const rows = await response.json().catch(() => null);
+        setUnit({ key, row: response.ok && Array.isArray(rows) ? rows.find((row: BusinessUnitSummary) => row.unit === 'plataforma') ?? null : null });
+      })
+      .catch(() => { if (!controller.signal.aborted) setUnit({ key, row: null }); });
+    return () => controller.abort();
+  }, [key, applied.from, applied.to]);
+
   const current = state?.key === key ? state : null;
+  const financial = unit?.key === key ? unit : null;
+  const profitText = (value: string | undefined) => (!financial ? 'Consultando…' : value ?? 'No disponible');
   const data = current?.data;
   const maxMonth = Math.max(1, ...(data?.monthly ?? []).flatMap((month) => [month.ordersValue, month.portalInvoiced]));
 
@@ -98,34 +113,19 @@ export default function AnaliticaPlataforma() {
           <h2 id="analitica-plataforma" className="text-lg font-semibold">Plataforma B2B</h2>
           <p className="text-sm text-muted">Pedidos aprobados en el portal y su facturación en Odoo{data ? ` del ${dateLabel(data.range.from)} al ${dateLabel(data.range.to)}` : ''}.</p>
         </div>
-        <div role="group" aria-label="Período" className="flex flex-wrap rounded-xl border border-border bg-white p-1">
-          {PERIOD_PRESETS.map((option) => (
-            <button key={option.value} type="button" aria-pressed={preset === option.value}
-              onClick={() => { setPreset(option.value); if (option.value !== 'personalizado') setApplied(presetRange(option.value, today)); }}
-              className={cn('min-h-9 rounded-lg px-3 text-sm font-medium', preset === option.value ? 'bg-foreground text-white' : 'text-muted hover:text-foreground')}>
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <SelectorPeriodo range={applied} today={today} onChange={setApplied} />
       </div>
-      {preset === 'personalizado' && (
-        <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-white p-4" onSubmit={(event) => { event.preventDefault(); if (custom.from && custom.to && custom.from <= custom.to) setApplied({ ...custom }); }}>
-          <label className="text-sm font-medium">Desde<input type="date" required value={custom.from} max={custom.to || today} onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))} className="mt-1 block min-h-11 rounded-xl border border-border px-3 text-sm" /></label>
-          <label className="text-sm font-medium">Hasta<input type="date" required value={custom.to} min={custom.from || undefined} max={today} onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))} className="mt-1 block min-h-11 rounded-xl border border-border px-3 text-sm" /></label>
-          <button type="submit" className="inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-semibold text-white">Ver período</button>
-          <p className="w-full text-xs text-muted">Hasta 366 días.</p>
-        </form>
-      )}
 
       {!current && <p role="status" className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Consultando la plataforma y Odoo…</p>}
       {current?.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
       {data && <>
-        {(preset !== 'personalizado' || (custom.from === applied.from && custom.to === applied.to)) &&
-          <ExcelGerencia key={key} name={`Plataforma_B2B_${applied.from}_${applied.to}`}
-            source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildPlatformExcel(data) }} />}
+        <ExcelGerencia key={key} name={`Plataforma_B2B_${applied.from}_${applied.to}`}
+          source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildPlatformExcel(data) }} />
         <Link href={`/dashboard/gerencia?${new URLSearchParams({ desde: applied.from, hasta: applied.to, unidad: 'plataforma' })}`} className="inline-block text-sm font-medium text-primary underline underline-offset-4">Ver utilidad, productos y facturas de la plataforma</Link>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <KpiCard title="Facturado en Odoo desde la plataforma" value={formatMoney(data.invoiced.portal)} subtitle="Facturas de pedidos del portal, sin IVA y menos notas crédito" trend={trend(change(data.invoiced.portal, data.invoiced.previousPortal))} icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />} />
+          <KpiCard title="Utilidad bruta" value={profitText(financial?.row ? (financial.row.profit === null ? 'Pendiente' : formatMoney(financial.row.profit)) : undefined)} subtitle={financial?.row && financial.row.cost !== null ? `Costo: ${formatMoney(financial.row.cost)}` : 'Venta menos costo de la factura'} icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />} />
+          <KpiCard title="Margen bruto" value={profitText(financial?.row ? percent(financial.row.marginPercent) : undefined)} subtitle="Utilidad sobre venta neta" icon={<BadgeDollarSign className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Participación en las ventas" value={percent(data.invoiced.sharePercent)} subtitle={`De ${formatMoneyShort(data.invoiced.total)} facturados en Odoo · período anterior ${percent(data.invoiced.previousSharePercent)}`} icon={<Percent className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Pedidos aprobados en el portal" value={String(data.orders.count)} subtitle={`${formatMoney(data.orders.value)} en pedidos${data.orders.averageTicket !== null ? ` · ticket ${formatMoneyShort(data.orders.averageTicket)}` : ''}`} trend={trend(change(data.orders.count, data.orders.previous.count))} icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Empresas que pidieron" value={String(data.orders.companies)} subtitle={`Período anterior: ${data.orders.previous.companies}`} icon={<Building2 className="h-5 w-5" aria-hidden="true" />} />
