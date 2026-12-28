@@ -5,6 +5,8 @@ import { FinancialDataError } from '@/lib/gerencia/finanzas.server';
 import { getPackagingReport } from '@/lib/gerencia/empaques.server';
 
 export const dynamic = 'force-dynamic';
+// El año completo lee las mismas líneas que Rentabilidad y puede tardar más de 40 segundos.
+export const maxDuration = 300;
 
 const HEADERS = { 'Cache-Control': 'private, no-store' };
 

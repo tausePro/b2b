@@ -22,18 +22,34 @@ const item = (label: string, href: string, icon: MenuIcon, extra: Partial<MenuIt
   label, href, icon, activePattern: href === '/dashboard' ? '/dashboard$' : href, ...extra,
 });
 
+/** Gerencia ve primero el consolidado y después cada línea de negocio con sus propias opciones. */
+const MANAGEMENT_GROUPS: MenuGroup[] = [
+  { label: 'Gerencia', items: [
+    item('Resumen Ejecutivo', '/dashboard', 'dashboard'), item('Rentabilidad', '/dashboard/gerencia', 'money', { activePattern: '/dashboard/gerencia$' }),
+    item('Cartera', '/dashboard/cartera', 'wallet'), item('Comisiones', '/dashboard/comisiones', 'money'),
+  ] },
+  { label: 'Imprima · Odoo', items: [
+    item('Resumen Imprima', '/dashboard/gerencia/imprima', 'trending'), item('Ventas por cliente', '/dashboard/productos-cliente', 'users'),
+    item('Analítica Ventas', '/dashboard/analitica', 'reports'), item('Compras con proveedores', '/dashboard/compras', 'truck'),
+  ] },
+  // Empaques va antes que Plataforma, que es el grupo más largo: así las tres líneas se ven sin desplazar el menú.
+  { label: 'Empaques', items: [
+    item('Resumen Empaques', '/dashboard/gerencia/empaques', 'trending'), item('Catálogo y precios', '/admin/empaques', 'package'),
+  ] },
+  { label: 'Plataforma B2B', items: [
+    item('Resumen Plataforma', '/dashboard/gerencia/plataforma', 'trending'), item('Clientes', '/dashboard/clientes', 'building'),
+    item('Pedidos', '/dashboard/pedidos', 'orders'), item('Informes Pedidos', '/dashboard/reportes', 'reports'), item('Control Operativo', '/dashboard/operativo', 'activity'),
+    item('Presupuestos', '/dashboard/presupuestos', 'money'), item('Liquidación plataforma', '/dashboard/liquidacion-plataforma', 'invoices'),
+  ] },
+  { label: 'Comercial', items: [
+    item('Tablero comercial', '/dashboard/tablero-comercial', 'trending'), item('Leads', '/dashboard/leads', 'userPlus'), item('Equipo Ventas', '/dashboard/equipo', 'users'),
+  ] },
+];
+
 export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
   super_admin: [
-    { label: 'Gerencia', items: [
-      item('Resumen Ejecutivo', '/dashboard', 'dashboard'), item('Comisiones', '/dashboard/comisiones', 'money'),
-      item('Presupuestos', '/dashboard/presupuestos', 'money'), item('Reportes', '/dashboard/reportes', 'reports'),
-      item('Liquidación plataforma', '/dashboard/liquidacion-plataforma', 'invoices'),
-    ] },
-    { label: 'Comercial', items: [
-      item('Tablero comercial', '/dashboard/tablero-comercial', 'trending'), item('Clientes', '/dashboard/clientes', 'users'), item('Catálogo', '/dashboard/catalogo', 'catalog'),
-    ] },
-    { label: 'Operación', items: [item('Pedidos', '/dashboard/pedidos', 'orders'), item('Compras con proveedores', '/dashboard/compras', 'truck')] },
-    { label: 'Sistema', items: [item('Panel Admin', '/admin', 'settings')] },
+    ...MANAGEMENT_GROUPS,
+    { label: 'Sistema', items: [item('Catálogo', '/dashboard/catalogo', 'catalog'), item('Panel Admin', '/admin', 'settings')] },
   ],
   comprador: [
     { label: null, items: [
@@ -60,20 +76,7 @@ export const MENU_BY_ROLE: Record<UserRole, MenuGroup[]> = {
     ] },
   ],
   direccion: [
-    { label: 'Gerencia', items: [
-      item('Resumen Ejecutivo', '/dashboard', 'dashboard'), item('Analítica Ventas', '/dashboard/analitica', 'trending'),
-      item('Cartera', '/dashboard/cartera', 'wallet'), item('Comisiones', '/dashboard/comisiones', 'money'), item('Presupuestos', '/dashboard/presupuestos', 'money'),
-      item('Liquidación plataforma', '/dashboard/liquidacion-plataforma', 'invoices'),
-    ] },
-    { label: 'Comercial', items: [
-      item('Tablero comercial', '/dashboard/tablero-comercial', 'trending'),
-      item('Clientes', '/dashboard/clientes', 'building'), item('Leads', '/dashboard/leads', 'userPlus'),
-      item('Ventas por cliente', '/dashboard/productos-cliente', 'package'), item('Equipo Ventas', '/dashboard/equipo', 'users'),
-    ] },
-    { label: 'Operación', items: [
-      item('Pedidos', '/dashboard/pedidos', 'orders'), item('Informes Pedidos', '/dashboard/reportes', 'reports'),
-      item('Compras con proveedores', '/dashboard/compras', 'truck'), item('Control Operativo', '/dashboard/operativo', 'activity'),
-    ] },
+    ...MANAGEMENT_GROUPS,
     { label: 'Sistema', items: [
       item('Alertas', '/dashboard/alertas', 'alert', { badge: 'notificaciones' }), item('Configuración', '/dashboard/configuracion', 'settings'),
     ] },
@@ -118,7 +121,7 @@ export function buildMenuGroups(roles: readonly UserRole[]): MenuGroup[] {
 }
 
 export function isMenuItemActive(pathname: string, pattern: string): boolean {
-  return pattern === '/dashboard$' ? pathname === '/dashboard' : pathname.startsWith(pattern);
+  return pattern.endsWith('$') ? pathname === pattern.slice(0, -1) : pathname.startsWith(pattern);
 }
 
 const SHORT_LABELS: Record<string, string> = {

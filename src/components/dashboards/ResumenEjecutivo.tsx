@@ -8,7 +8,7 @@ import {
 import PedidosPorFacturar from '@/components/dashboards/PedidosPorFacturar';
 import ResumenPeriodo from '@/components/dashboards/ResumenPeriodo';
 import ExcelGerencia from '@/components/dashboards/ExcelGerencia';
-import { DesgloseEjecutivo } from '@/components/dashboards/UnidadesNegocio';
+import LineasNegocioPeriodo from '@/components/dashboards/LineasNegocio';
 import { presetRange } from '@/lib/gerencia/periodos';
 import { buildPeriodKpis, percentChange, type ExecutiveSummary, type KpiPeriod, type PeriodKpi } from '@/lib/gerencia/resumen';
 import type { OpenBalanceReport } from '@/lib/gerencia/cartera';
@@ -189,7 +189,7 @@ export default function ResumenEjecutivo() {
           source={{ build: async () => (await import('@/lib/informes/gerenciaExcel')).buildExecutiveExcel(data, kpi, selectedRange) }} />}
         {custom ? <ResumenPeriodo from={custom.from} to={custom.to} /> : <div>
           <h2 className="sr-only">Indicadores · {PERIODS.find(option => option.value === period)?.label}</h2>
-          <div ref={carousel} onScroll={onCarouselScroll} className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:scroll-px-0 md:px-0 xl:grid-cols-4">
+          <div ref={carousel} onScroll={onCarouselScroll} className="relative -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:scroll-px-0 md:px-0 xl:grid-cols-4">
             <Kpi title={`Ventas · ${kpiTitle(kpi, data)}`} value={formatMoneyShort(kpi.totals.sales)} icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />}>
               {kpi.comparisons.map(comparison => <Chip key={comparison.label} value={percentChange(kpi.totals.sales, comparison.totals.sales)} suffix={`vs ${comparison.label}`} />)}
             </Kpi>
@@ -216,7 +216,7 @@ export default function ResumenEjecutivo() {
             {[0, 1, 2, 3].map(index => <span key={index} className={cn('h-1.5 rounded-full transition-all', index === slide ? 'w-5 bg-primary' : 'w-1.5 bg-border')} />)}
           </div>
         </div>}
-        {!custom && selectedRange && <DesgloseEjecutivo range={selectedRange} refresh={refresh} />}
+        {!custom && selectedRange && <LineasNegocioPeriodo range={selectedRange} refresh={refresh} />}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {!custom && <figure className={cn(card, 'order-2 p-5 lg:order-1 lg:col-span-2')}>

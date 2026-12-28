@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 import { roundCurrency } from '@/lib/comisiones/bonoPlataforma';
 import { BUSINESS_UNIT_LABELS, financialMargin, type BusinessUnitSummary, type FinancialRange } from '@/lib/gerencia/finanzas';
 import { formatMoney, formatPercent, formatSignedPercent } from '@/lib/gerencia/formato';
@@ -60,35 +59,5 @@ export function UnidadesNegocio({ rows, range, detailQuery }: Props) {
       <p className="mt-2 text-xs text-muted">Abre una unidad para ver asesoras, clientes, productos y facturas. Cada línea de factura cuenta en una sola unidad: Empaques, si es de Soluciones de Empaques; Plataforma, si viene de un pedido del portal; Imprima tradicional, el resto. Un cliente puede comprar en varias, así que los clientes no se suman. Las notas crédito restan.</p>
       {rows.some(row => row.missingCostLines > 0) && <p className="mt-2 text-xs text-amber-800">Hay costos sin verificar. Consulta el detalle de la unidad antes de comparar utilidades.</p>}
     </div>
-  );
-}
-
-/** El resumen usa cabeceras. Solo se necesitan las líneas al abrir el desglose por unidad. */
-export function DesgloseEjecutivo({ range, refresh }: { range: FinancialRange; refresh: number }) {
-  const [open, setOpen] = useState(true);
-  const key = `${range.from}:${range.to}:${refresh}`;
-  const [state, setState] = useState<{ key: string; rows?: BusinessUnitSummary[]; error?: string }>();
-  const current = state?.key === key ? state : null;
-  const { from, to } = range;
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    const query = new URLSearchParams({ desde: from, hasta: to, vista: 'unidades' });
-    fetch(`/api/gerencia/finanzas?${query}`, { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        const data = await response.json();
-        if (!response.ok || !Array.isArray(data)) throw new Error();
-        if (!controller.signal.aborted) setState({ key, rows: data });
-      })
-      .catch(() => { if (!controller.signal.aborted) setState({ key, error: 'No se pudo consultar el desglose. Cierra y vuelve a abrir para reintentar.' }); });
-    return () => controller.abort();
-  }, [from, to, key, open]);
-  return (
-    <details open={open} onToggle={event => { setOpen(event.currentTarget.open); if (!event.currentTarget.open) setState(undefined); }}>
-      <summary className="cursor-pointer py-2 text-sm font-semibold text-primary">Imprima tradicional, Plataforma y Empaques por separado</summary>
-      {open && !current && <p role="status" className="text-sm text-muted">Consultando líneas de facturación en Odoo…</p>}
-      {current?.error && <p role="alert" className="text-sm text-red-700">{current.error}</p>}
-      {current?.rows && <UnidadesNegocio range={range} rows={current.rows} />}
-    </details>
   );
 }
