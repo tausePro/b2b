@@ -3,10 +3,12 @@ import { LOW_MARGIN_COMMISSION_THRESHOLD, NO_COMMISSION_MARGIN_THRESHOLD } from 
 import type { FinancialLine } from '@/lib/gerencia/finanzas';
 
 /**
- * Comisión de administrador: 0,01 % de la venta neta sin IVA de toda la compañía (todas las asesoras y facturas sin vendedor),
+ * Comisión de Andrés Muñoz (Compras): 0,1 % de la venta neta sin IVA de toda la compañía (todas las asesoras y facturas sin vendedor),
  * con las mismas condiciones de margen de las asesoras. Empaques es una unidad de negocio aparte y no comisiona.
+ * Gerencia corrigió la tasa el 2026-12-30; hasta v2.14.73 se calculaba con 0,01 %.
  */
-export const ADMIN_COMMISSION_RATE = 0.01;
+export const ADMIN_COMMISSION_RATE = 0.1;
+export const ADMIN_COMMISSION_HOLDER = 'Andrés Muñoz · Compras';
 
 export type AdminCommissionTier = 'full' | 'half' | 'zero' | 'pending';
 export const ADMIN_COMMISSION_TIERS: readonly { tier: AdminCommissionTier; label: string; rate: number | null }[] = [
@@ -40,7 +42,7 @@ export function adminCommissionTier(line: Pick<FinancialLine, 'categoryKind' | '
   return margin < LOW_MARGIN_COMMISSION_THRESHOLD ? 'half' : 'full';
 }
 
-/** Liquida la comisión de administrador del período: base por tramo de margen y comisión de cada tramo (redondeada una vez). */
+/** Liquida la comisión de Compras del período: base por tramo de margen y comisión de cada tramo (redondeada una vez). */
 export function summarizeAdminCommission(lines: readonly FinancialLine[]): AdminCommissionSummary {
   const totals = new Map<AdminCommissionTier, { netSales: number; lineCount: number }>(ADMIN_COMMISSION_TIERS.map(({ tier }) => [tier, { netSales: 0, lineCount: 0 }]));
   let packagingSales = 0;
