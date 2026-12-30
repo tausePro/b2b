@@ -39,6 +39,8 @@ import { getPlatformAnalytics } from '../src/lib/plataforma/analitica.server';
 import { loadExecutiveSummary } from '../src/lib/gerencia/resumen.server';
 import { buildFinancialExcel, buildBalanceExcel } from '../src/lib/informes/gerenciaExcel';
 import { exportControl } from '../src/lib/informes/descargaGerencia';
+import { adminCommissionRate } from '../src/lib/comisiones/administrador';
+import { loadAdminCommissionStart, saveAdminCommissionStart } from '../src/lib/comisiones/administrador.server';
 import { nextCommissionMonth, type RegularCommissionBreakdown } from '../src/lib/comisiones/habitual';
 import { getRegularCommissionReport, resolveRegularCommissionScope } from '../src/lib/comisiones/habitual.server';
 import type { AuthorizedApiContext, ApiActorRole } from '../src/lib/auth/apiRouteGuards';
@@ -510,10 +512,17 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       const base = teamLines.filter(line => !isPackaging(line) && line.categoryId !== null);
       const full = total(base.filter(line => line.netSales === 0 || (margin(line) ?? -1) >= 15).map(line => line.netSales));
       const half = total(base.filter(line => { const value = margin(line); return value !== null && value >= 10 && value < 15; }).map(line => line.netSales));
+      const { start } = team.administrator;
+      assert.equal(team.administrator.rate, adminCommissionRate('2026-09', start.month));
+      // Andrés ve su comisión, pero no puede elegir desde cuándo rige: la API lo rechaza antes de escribir.
+      const holder = await realCommissionContext(admin, 'f4ec9a9b-e26c-4f2d-820e-52377e15f2d8');
+      assert.equal((await loadAdminCommissionStart(holder)).canEdit, false);
+      await assert.rejects(saveAdminCommissionStart(holder, '2026-12'), (error: unknown) => error instanceof Error && 'status' in error && error.status === 403);
+      await assert.rejects(saveAdminCommissionStart(managerContext.actor.id === holder.actor.id ? holder : managerContext, '2026-08'), (error: unknown) => error instanceof Error && 'status' in error && [400, 403].includes(Number(error.status)));
       assert.equal(team.administrator.packagingSales, total(teamLines.filter(isPackaging).map(line => line.netSales)));
       assert.equal(roundCurrency(team.administrator.netSales + team.administrator.packagingSales), total(teamLines.map(line => line.netSales)));
       assert.equal(team.administrator.tiers.find(row => row.tier === 'full')!.netSales, full);
-      assert.equal(team.administrator.knownCommission, roundCurrency(roundCurrency(full * 0.1 / 100) + roundCurrency(half * 0.05 / 100)));
+      assert.equal(team.administrator.knownCommission, roundCurrency(roundCurrency(full * team.administrator.rate / 100) + roundCurrency(half * team.administrator.rate / 2 / 100)));
       t.diagnostic(JSON.stringify({ septiembreAdministrador: { base: team.administrator.netSales, empaques: team.administrator.packagingSales, comision: team.administrator.commission } }));
     });
 

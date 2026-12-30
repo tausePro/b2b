@@ -3,7 +3,8 @@ import 'server-only';
 import type { AuthorizedApiContext } from '@/lib/auth/apiRouteGuards';
 import { userHasAnyRole } from '@/lib/auth/roles';
 import { FinancialDataError, getFinancialReport, loadFinancialDataset } from '@/lib/gerencia/finanzas.server';
-import { summarizeAdminCommission } from './administrador';
+import { adminCommissionRate, summarizeAdminCommission } from './administrador';
+import { loadAdminCommissionStart } from './administrador.server';
 import { getBogotaCalendarDate } from './bonoPlataforma';
 import { nextCommissionMonth, regularCommissionPeriod, summarizeRegularCommissions, type LowMarginCommissionKind, type RegularCommissionReport } from './habitual';
 
@@ -50,10 +51,13 @@ export async function getRegularCommissionReport(context: AuthorizedApiContext, 
   if (!advisors.length && report.selectedAdvisor) {
     advisors.push({ ...report.selectedAdvisor, breakdown: summarizeRegularCommissions([]) });
   }
-  // Comisión de Compras (Andrés Muñoz): toda la venta de la compañía del mes (mismo dataset en caché de la consulta de equipo).
-  const administrator = scope.canViewTeam && scope.advisorId === null
-    ? summarizeAdminCommission((await loadFinancialDataset(context.admin, range)).lines.filter(line => line.invoiceDate >= range.from && line.invoiceDate <= range.to))
-    : null;
+  // Comisión de Compras (Carlos Andrés Muñoz): toda la venta de la compañía del mes (mismo dataset en caché de la consulta de equipo).
+  let administrator: RegularCommissionReport['administrator'] = null;
+  if (scope.canViewTeam && scope.advisorId === null) {
+    const [dataset, start] = await Promise.all([loadFinancialDataset(context.admin, range), loadAdminCommissionStart(context)]);
+    const lines = dataset.lines.filter(line => line.invoiceDate >= range.from && line.invoiceDate <= range.to);
+    administrator = { ...summarizeAdminCommission(lines, adminCommissionRate(period, start.month)), start };
+  }
   return {
     period, paymentPeriod: nextCommissionMonth(range.from), range,
     completeMonth: period < today.slice(0, 7),
