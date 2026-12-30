@@ -35,7 +35,7 @@ import {
 import { canAccessDashboardPath } from '../src/lib/auth/routeAccess';
 import { buildOpenBalanceReport, overdueDays, receivableOnlyReport, summarizeOpenBalances, summarizeOpenInvoices, type OpenInvoiceDocument } from '../src/lib/gerencia/cartera';
 import { PACKAGING_CATEGORY_ID, nextCommissionMonth, packagingPaymentSchedule, regularCommissionKind, regularCommissionPeriod, summarizeRegularCommissions } from '../src/lib/comisiones/habitual';
-import { ADMIN_COMMISSION_RATE, summarizeAdminCommission } from '../src/lib/comisiones/administrador';
+import { ADMIN_COMMISSION_RATE, adminCommissionRate, summarizeAdminCommission, validateAdminCommissionStart } from '../src/lib/comisiones/administrador';
 
 const DAY_MS = 86_400_000;
 
@@ -405,6 +405,17 @@ test('margen menor al 10% en líneas reales: 0% en general, nota crédito, tóne
   const adminCommission = summarizeAdminCommission([...lines, ...zeroCostLines()]);
   assert.deepEqual(adminCommission.tiers.map(row => [row.tier, row.netSales, row.commission, row.lineCount]), [['full', 1450000, 1450, 3], ['half', 0, 0, 0], ['zero', -2998728, 0, 3], ['pending', 0, null, 0]]);
   assert.deepEqual([adminCommission.netSales, adminCommission.packagingSales, adminCommission.commission, adminCommission.pendingLines], [-1548728, 1989126, 1450, 0]);
+});
+
+test('comisión de Compras: Gerencia elige desde qué mes rige el 0,1%; antes se conserva el 0,01%', () => {
+  assert.deepEqual(['2026-10', '2026-11', '2026-12'].map(month => adminCommissionRate(month, '2026-11')), [0.01, 0.1, 0.1]);
+  assert.equal(adminCommissionRate('2026-09', null), 0.1);
+  const [previous, current] = [summarizeAdminCommission(zeroCostLines(), 0.01), summarizeAdminCommission(zeroCostLines())];
+  assert.deepEqual([previous.rate, current.rate], [0.01, 0.1]);
+  assert.equal(current.commission, roundCurrency(previous.commission! * 10));
+  assert.deepEqual(previous.tiers.map(row => row.rate), [0.01, 0.005, 0, null]);
+  assert.deepEqual(['2026-09', '2026-12', '2027-01', '2027-12'].map(month => validateAdminCommissionStart(month, '2026-12-30')), ['2026-09', '2026-12', '2027-01', '2027-12']);
+  for (const value of ['2026-08', '2028-01', '2026-13', '2026-12-01', '', null, 202612]) assert.throws(() => validateAdminCommissionStart(value, '2026-12-30'));
 });
 
 test('redondeo monetario: centavos simétricos, medios centavos y ausencia de cero negativo', () => {
