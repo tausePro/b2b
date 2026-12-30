@@ -76,7 +76,7 @@ export interface RegularCommissionReport {
   advisors: RegularCommissionAdvisor[];
   payments: PackagingCommissionPayment[];
   lowMarginLines: RegularCommissionLowMarginLine[];
-  /** Comisión de administrador (0,01 % sin Empaques); solo en la consulta de equipo de Dirección y Super Admin. */
+  /** Comisión de Andrés Muñoz, Compras (0,1 % sin Empaques); solo en la consulta de equipo de Dirección y Super Admin. */
   administrator: AdminCommissionSummary | null;
 }
 

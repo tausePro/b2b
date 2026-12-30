@@ -50,7 +50,7 @@ export async function getRegularCommissionReport(context: AuthorizedApiContext, 
   if (!advisors.length && report.selectedAdvisor) {
     advisors.push({ ...report.selectedAdvisor, breakdown: summarizeRegularCommissions([]) });
   }
-  // Comisión de administrador: toda la venta de la compañía del mes (mismo dataset en caché de la consulta de equipo).
+  // Comisión de Compras (Andrés Muñoz): toda la venta de la compañía del mes (mismo dataset en caché de la consulta de equipo).
   const administrator = scope.canViewTeam && scope.advisorId === null
     ? summarizeAdminCommission((await loadFinancialDataset(context.admin, range)).lines.filter(line => line.invoiceDate >= range.from && line.invoiceDate <= range.to))
     : null;
