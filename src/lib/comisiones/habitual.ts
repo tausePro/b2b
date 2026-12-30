@@ -1,5 +1,5 @@
 import { roundCurrency } from './bonoPlataforma';
-import type { AdminCommissionSummary } from './administrador';
+import type { AdminCommissionStart, AdminCommissionSummary } from './administrador';
 import type { FinancialLine, FinancialRange } from '@/lib/gerencia/finanzas';
 
 export const PACKAGING_CATEGORY_ID = 132;
@@ -76,8 +76,8 @@ export interface RegularCommissionReport {
   advisors: RegularCommissionAdvisor[];
   payments: PackagingCommissionPayment[];
   lowMarginLines: RegularCommissionLowMarginLine[];
-  /** Comisión de Andrés Muñoz, Compras (0,1 % sin Empaques); solo en la consulta de equipo de Dirección y Super Admin. */
-  administrator: AdminCommissionSummary | null;
+  /** Comisión de Carlos Andrés Muñoz, Compras (0,1 % sin Empaques); solo en la consulta de equipo de Dirección y Super Admin. */
+  administrator: (AdminCommissionSummary & { start: AdminCommissionStart }) | null;
 }
 
 export function regularCommissionKind(categoryId: number | null, tonerCategories: ReadonlySet<number>, packagingCategories: ReadonlySet<number>): CommissionCategoryKind {

@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { BadgeDollarSign, CalendarDays, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import KpiCard from '@/components/ui/KpiCard';
 import { getBogotaCalendarDate, roundCurrency } from '@/lib/comisiones/bonoPlataforma';
-import { ADMIN_COMMISSION_HOLDER, type AdminCommissionSummary } from '@/lib/comisiones/administrador';
+import { ADMIN_COMMISSION_FIRST_MONTH, ADMIN_COMMISSION_HOLDER, lastAdminCommissionStart, type AdminCommissionStart, type AdminCommissionSummary } from '@/lib/comisiones/administrador';
 import {
   REGULAR_COMMISSION_LABELS, regularCommissionPeriod,
   type LowMarginCommissionKind, type PackagingCommissionPayment, type RegularCommissionBreakdown, type RegularCommissionLowMarginLine, type RegularCommissionReport,
@@ -129,8 +130,45 @@ export function LowMarginLines({ kind, lines, showAdvisor }: { kind: LowMarginCo
 
 const adminRateFormatter = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 3 });
 
+/** Gerencia elige desde qué mes rige el 0,1 %. Los meses anteriores conservan el 0,01 %. */
+function AdminCommissionStartForm({ start, onSaved }: { start: AdminCommissionStart; onSaved: () => void }) {
+  const [month, setMonth] = useState(start.month ?? ADMIN_COMMISSION_FIRST_MONTH);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  async function save() {
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch('/api/comisiones/compras', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ desde: month }) });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.desde !== month) throw new Error(payload?.error ?? 'No se pudo guardar el mes. Revisa tu sesión.');
+      onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo guardar el mes.');
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="mx-5 mt-3 rounded-lg bg-background-light p-3 text-sm">
+      <p>{start.month ? <>El 0,1% rige desde <strong>{commissionMonthLabel(start.month)}</strong>; los meses anteriores se calculan con 0,01%.</> : 'El 0,1% aplica a todos los meses.'}
+        {start.chosenAt && <span className="text-muted"> Elegido{start.chosenBy && ` por ${start.chosenBy}`} el {timestampFormatter.format(new Date(start.chosenAt))}.</span>}</p>
+      {start.canEdit && (
+        <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void save(); }}>
+          <label className="font-medium">Rige desde
+            <input type="month" required min={ADMIN_COMMISSION_FIRST_MONTH} max={lastAdminCommissionStart(getBogotaCalendarDate())} value={month} disabled={saving}
+              onChange={event => { setMonth(event.target.value); setError(''); }} className="mt-1 block min-h-11 rounded-lg border border-border bg-white px-3" />
+          </label>
+          <button type="submit" className={`${button} min-h-11 disabled:opacity-50`} disabled={saving || !month || month === start.month}>{saving ? 'Guardando…' : 'Guardar mes'}</button>
+        </form>
+      )}
+      {start.notice && <p className="mt-2 text-amber-800">{start.notice}</p>}
+      {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 /** Comisión de Compras: porcentaje de toda la venta de la compañía sin Empaques, con las condiciones de margen de las asesoras. */
-export function AdminCommission({ summary, period, completeMonth }: { summary: AdminCommissionSummary; period: string; completeMonth: boolean }) {
+export function AdminCommission({ summary, period, completeMonth, onSaved }: { summary: AdminCommissionSummary & { start: AdminCommissionStart }; period: string; completeMonth: boolean; onSaved: () => void }) {
   const lines = summary.tiers.reduce((sum, row) => sum + row.lineCount, 0);
   return (
     <section aria-labelledby="comision-administrador" className="overflow-hidden rounded-xl border border-border bg-white">
@@ -144,6 +182,7 @@ export function AdminCommission({ summary, period, completeMonth }: { summary: A
           <p className="text-xs text-muted">{completeMonth ? 'Mes terminado · cálculo para revisión' : 'Mes en curso: importe provisional'}</p>
         </div>
       </div>
+      <AdminCommissionStartForm key={summary.start.chosenAt ?? 'sin-elegir'} start={summary.start} onSaved={onSaved} />
       <div className="mt-3 overflow-x-auto" role="region" aria-label="Comisión de Compras por tramo de margen" tabIndex={0}>
         <table className="w-full text-sm">
           <caption className="sr-only">Base neta sin IVA y comisión de Compras por tramo de margen, con Empaques excluido.</caption>
@@ -176,6 +215,38 @@ export function AdminCommission({ summary, period, completeMonth }: { summary: A
         </table>
       </div>
     </section>
+  );
+}
+
+/** Fila de Carlos en la tabla del equipo: no vende, comisiona sobre toda la venta sin Empaques con los mismos tramos de margen. */
+function AdminCommissionRow({ summary }: { summary: AdminCommissionSummary }) {
+  const tier = (name: AdminCommissionSummary['tiers'][number]['tier']) => summary.tiers.find(row => row.tier === name)!;
+  const [full, half, zero] = [tier('full'), tier('half'), tier('zero')];
+  const base = (netSales: number) => <span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(netSales)}</span>;
+  return (
+    <tr className="border-b border-border/50 bg-primary/5">
+      <th scope="row" className="px-4 py-3 text-left align-top font-medium">{ADMIN_COMMISSION_HOLDER}
+        <span className="mt-1 block text-xs font-normal text-muted">{adminRateFormatter.format(summary.rate)}% de la venta de toda la compañía, sin Empaques</span></th>
+      <td className={cell}>—</td><td className={cell}>—</td>
+      <td className={cell}><Amount value={half.commission} />{base(half.netSales)}<span className="block text-xs text-muted">Paga {adminRateFormatter.format(half.rate!)}%</span></td>
+      <td className={cell}><Amount value={zero.commission} />{base(zero.netSales)}</td>
+      <td className={cell}><Amount value={full.commission} />{base(full.netSales)}</td>
+      <td className={cell}><Amount value={summary.commission} known={summary.knownCommission} /></td>
+    </tr>
+  );
+}
+
+/** Vendedores de Odoo que no son asesoras del portal: su venta sigue a la vista, pero no como si comisionaran. */
+function OtherSellers({ sellers, range }: { sellers: RegularCommissionReport['advisors']; range: RegularCommissionReport['range'] }) {
+  const query = new URLSearchParams({ desde: range.from, hasta: range.to });
+  return (
+    <div className="border-t border-border px-4 py-3 text-xs text-muted">
+      <p>Ventas a nombre de vendedores de Odoo que no son asesoras del portal. No se incluyen en la tabla; si corresponden a una asesora, cambia el vendedor de la factura en Odoo.</p>
+      <ul className="mt-1 space-y-1">{sellers.map(seller => (
+        <li key={seller.id ?? 'none'}><span className="font-medium text-foreground">{seller.name}</span>: {moneyFormatter.format(roundCurrency(seller.breakdown.reduce((sum, row) => sum + row.netSales, 0)))} ·{' '}
+          <Link href={`/dashboard/comisiones/asesoras/${seller.id ?? 'none'}?${query}`} className="underline underline-offset-2">Ver facturas</Link></li>
+      ))}</ul>
+    </div>
   );
 }
 
@@ -215,13 +286,15 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
   const current = result?.key === key ? result : null;
   const data = current?.data;
   const packaging = data?.breakdown.find(row => row.kind === 'packaging');
+  const team = data?.advisorId ? data.advisors : data?.advisors.filter(advisor => advisor.portalAdvisorId) ?? [];
+  const otherSellers = data?.advisors.filter(advisor => !team.includes(advisor) && advisor.breakdown.some(row => row.lineCount > 0)) ?? [];
   return (
     <section className="space-y-4" aria-label="Comisión habitual por categoría">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Comisión habitual · Empaques 2%</h2><p className="mt-1 text-sm text-muted">Facturas publicadas sin IVA, menos notas crédito. El 2% se aplica a Soluciones de Empaques y sus subcategorías, salvo los productos con margen menor al 10%, que no pagan comisión; el bono plataforma 0,5% conserva su liquidación separada.</p></div><button type="button" className={button} onClick={() => setRetry(value => value + 1)}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualizar comisión</button></div>
       {!current && <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted" role="status"><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />Consultando comisiones de Odoo…</div>}
       {current?.error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{current.error}</p>}
       {data && packaging && <>
-        {data.administrator && <AdminCommission summary={data.administrator} period={data.period} completeMonth={data.completeMonth} />}
+        {data.administrator && <AdminCommission summary={data.administrator} period={data.period} completeMonth={data.completeMonth} onSaved={() => setRetry(value => value + 1)} />}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <KpiCard title="Base neta Empaques" value={moneyFormatter.format(packaging.netSales)} subtitle={`${packaging.invoiceCount} facturas · ${packaging.creditNoteCount} notas crédito`} icon={<BadgeDollarSign className="h-5 w-5" aria-hidden="true" />} />
           <KpiCard title="Comisión Empaques 2%" value={moneyFormatter.format(packaging.commission ?? packaging.knownCommission)} subtitle={packaging.commission === null ? 'Parcial: revisar líneas pendientes' : `${commissionMonthLabel(data.period)} · Cálculo para revisión`} icon={<BadgeDollarSign className="h-5 w-5" aria-hidden="true" />} />
@@ -230,8 +303,8 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
         <div className="overflow-hidden rounded-xl border border-border bg-white"><CommissionBreakdown breakdown={data.breakdown} /></div>
         {(['very_low_margin', 'low_margin'] as const).map(kind => <LowMarginLines key={kind} kind={kind} lines={(data.lowMarginLines ?? []).filter(line => line.commissionKind === kind)} showAdvisor={data.canViewTeam} />)}
         {data.canViewTeam && <div className="overflow-x-auto rounded-xl border border-border bg-white" role="region" aria-label="Comisión mensual por asesora" tabIndex={0}>
-          <table className="w-full text-sm"><caption className="sr-only">Desglose de la comisión habitual por asesora; no incluye bono plataforma.</caption><thead><tr className="border-b border-border bg-background-light/50"><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Asesora</th><th scope="col" className={heading}>Base Empaques</th><th scope="col" className={heading}>Comisión Empaques 2%</th><th scope="col" className={heading}>Margen 10–15% · 0,5%</th><th scope="col" className={heading}>Margen &lt; 10% · 0%</th><th scope="col" className={heading}>Otras comisiones</th><th scope="col" className={heading}>Total habitual</th></tr></thead>
-            <tbody>{data.advisors.map(advisor => {
+          <table className="w-full text-sm"><caption className="sr-only">Desglose de la comisión habitual por asesora; no incluye bono plataforma.</caption><thead><tr className="border-b border-border bg-background-light/50"><th scope="col" className="px-4 py-3 text-left font-medium text-muted">Persona</th><th scope="col" className={heading}>Base Empaques</th><th scope="col" className={heading}>Comisión Empaques 2%</th><th scope="col" className={heading}>Margen 10–15% · 0,5%</th><th scope="col" className={heading}>Margen &lt; 10% · 0%</th><th scope="col" className={heading}>Otras comisiones</th><th scope="col" className={heading}>Total habitual</th></tr></thead>
+            <tbody>{team.map(advisor => {
               const pack = advisor.breakdown.find(row => row.kind === 'packaging')!;
               const low = advisor.breakdown.find(row => row.kind === 'low_margin');
               const veryLow = advisor.breakdown.find(row => row.kind === 'very_low_margin');
@@ -240,7 +313,8 @@ export default function ComisionHabitual({ period, advisorId, refresh }: { perio
               const otherMissing = others.some(row => row.commission === null);
               const totalKnown = roundCurrency(otherKnown + pack.knownCommission + (low?.knownCommission ?? 0) + (veryLow?.knownCommission ?? 0));
               return <tr key={advisor.id ?? 'none'} className="border-b border-border/50"><th scope="row" className="px-4 py-3 text-left align-top font-medium">{advisor.name}</th><td className={cell}><Amount value={pack.netSales} /></td><td className={cell}><Amount value={pack.commission} known={pack.knownCommission} /></td><td className={cell}>{low ? <><Amount value={low.commission} known={low.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(low.netSales)}</span></> : 'No disponible'}</td><td className={cell}>{veryLow ? <><Amount value={veryLow.commission} known={veryLow.knownCommission} /><span className="mt-1 block text-xs text-muted">Base: {moneyFormatter.format(veryLow.netSales)}</span></> : 'No disponible'}</td><td className={cell}><Amount value={otherMissing ? null : otherKnown} known={otherKnown} /></td><td className={cell}><Amount value={otherMissing || pack.commission === null || low?.commission === null || veryLow?.commission === null ? null : totalKnown} known={totalKnown} /></td></tr>;
-            })}</tbody></table>
+            })}{data.administrator && <AdminCommissionRow summary={data.administrator} />}</tbody></table>
+          {otherSellers.length > 0 && <OtherSellers sellers={otherSellers} range={data.range} />}
         </div>}
         <PackagingPayments payments={data.payments} />
         <p className="text-xs text-muted">Consultado: {timestampFormatter.format(new Date(data.generatedAt))} (Bogotá). Este bloque calcula la comisión comercial; las acciones de cerrar o marcar pagado pertenecen al bono plataforma de abajo.</p>
