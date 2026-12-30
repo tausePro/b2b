@@ -500,7 +500,7 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
         canViewTeam: true, advisorId: vanesa.data.id, odooUserId: 44,
       });
       assert.deepEqual(await resolveRegularCommissionScope(managerContext, null), { canViewTeam: true, advisorId: null, odooUserId: undefined });
-      // Comisión de administrador de septiembre: toda la venta del mes sin Empaques (categorías calculadas aparte desde Odoo).
+      // Comisión de Compras de septiembre: toda la venta del mes sin Empaques (categorías calculadas aparte desde Odoo).
       const team = await getRegularCommissionReport(managerContext, '2026-09', null);
       assert.ok(team.administrator);
       const teamLines = (await loadFinancialDataset(admin, team.range, false)).lines.filter(line => line.invoiceDate >= team.range.from && line.invoiceDate <= team.range.to);
@@ -513,7 +513,7 @@ test('Gerencia: Odoo y Supabase reales, lecturas acotadas y bono sin mutaciones'
       assert.equal(team.administrator.packagingSales, total(teamLines.filter(isPackaging).map(line => line.netSales)));
       assert.equal(roundCurrency(team.administrator.netSales + team.administrator.packagingSales), total(teamLines.map(line => line.netSales)));
       assert.equal(team.administrator.tiers.find(row => row.tier === 'full')!.netSales, full);
-      assert.equal(team.administrator.knownCommission, roundCurrency(roundCurrency(full * 0.01 / 100) + roundCurrency(half * 0.005 / 100)));
+      assert.equal(team.administrator.knownCommission, roundCurrency(roundCurrency(full * 0.1 / 100) + roundCurrency(half * 0.05 / 100)));
       t.diagnostic(JSON.stringify({ septiembreAdministrador: { base: team.administrator.netSales, empaques: team.administrator.packagingSales, comision: team.administrator.commission } }));
     });
 
